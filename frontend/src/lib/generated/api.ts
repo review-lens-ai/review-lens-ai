@@ -79,6 +79,7 @@ export interface AnswerResponse {
   status: AnswerStatus;
   answer: string;
   evidence: EvidenceReview[];
+  matching_review_ids?: string[];
   context: AnswerContext;
   steps?: ToolStep[];
   refusal_reason?: RefusalReason | null;

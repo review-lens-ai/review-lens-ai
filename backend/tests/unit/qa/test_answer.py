@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.qa import AnswerStatus, RefusalReason, ToolStep
+from app.schemas.qa import AnswerResponse, AnswerStatus, RefusalReason, ToolStep
 from app.services.qa.answer import (
     INSUFFICIENT_EVIDENCE_MESSAGE,
     MAX_CITATIONS,
@@ -463,3 +463,63 @@ def test_an_answer_that_was_only_labels_becomes_insufficient_evidence():
     result = answer(reply("ANSWERED", "(R1, R2)", cited=["R1"]))
 
     assert result.status is AnswerStatus.INSUFFICIENT_EVIDENCE
+
+
+# --- Matching reviews: the larger set behind a grounded answer (S3-014) ---
+
+
+def test_a_grounded_answer_lists_every_review_shown_in_the_order_seen():
+    # Three reviews were shown (R1, R2, R3); only R3 is cited.
+    result = answer(reply("ANSWERED", cited=["R3"]))
+
+    assert result.matching_review_ids == [row["id"] for row in A_ROWS]
+    assert result.evidence[0].id in result.matching_review_ids
+
+
+def test_matching_reviews_are_only_the_ones_shown_not_the_whole_dataset():
+    result = answer(reply("ANSWERED", cited=["R1"]), labelled=A_ROWS[:2], total=3)
+
+    assert result.matching_review_ids == [A_ROWS[0]["id"], A_ROWS[1]["id"]]
+    assert len(result.matching_review_ids) == result.context.reviews_considered
+
+
+@pytest.mark.parametrize(
+    "submitted",
+    [
+        reply("ANSWERED", cited=[]),  # downgraded to insufficient evidence
+        reply("INSUFFICIENT_EVIDENCE", "The reviews don't say."),
+        refusal("OUT_OF_SCOPE", "GENERAL_KNOWLEDGE"),
+        None,  # the loop ended without an answer
+    ],
+)
+def test_no_matching_reviews_without_a_grounded_answer(submitted):
+    result = answer(submitted)
+
+    assert result.status is not AnswerStatus.ANSWERED
+    assert result.matching_review_ids == []
+
+
+def test_no_reviews_answer_has_no_matching_reviews():
+    result = no_reviews_answer(build_bundle(TARGET, {"review_count": 0}))
+
+    assert result.matching_review_ids == []
+
+
+def test_an_answer_saved_before_matching_reviews_existed_still_loads():
+    # S3-006 saves responses; older ones have no matching_review_ids field.
+    saved = answer(reply("ANSWERED", cited=["R1"])).model_dump(mode="json")
+    del saved["matching_review_ids"]
+
+    restored = AnswerResponse.model_validate(saved)
+
+    assert restored.matching_review_ids == []
+
+
+def test_label_book_lists_reviews_in_label_order_once_each():
+    labels = LabelBook()
+    first, second = A_ROWS[1]["id"], A_ROWS[0]["id"]
+    labels.source_for(first, "detail")
+    labels.source_for(second, "detail")
+    labels.source_for(first, "detail again")  # same review, same label
+
+    assert labels.review_ids() == [first, second]
