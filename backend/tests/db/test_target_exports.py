@@ -69,6 +69,7 @@ def world(make_user, make_target):
     owner, stranger = make_user(), make_user()
     return {
         "owner": owner,
+        "stranger": stranger,
         "mine": make_target(owner, MINE, [("Great coffee", 5), ("Slow line", 2)]),
         "strangers": make_target(stranger, "Stranger Cafe", [("Zebra secret", 4)]),
     }
