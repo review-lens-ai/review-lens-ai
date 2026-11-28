@@ -154,9 +154,12 @@ class Pipeline:
     targets: TargetRepository
     reviews: ReviewStore
     open_source: Callable[[], SerpApiReviewSource]
-    max_reviews: int
+    max_reviews: int  # first ingestion: MAX_REVIEWS_PER_RUN
     embedder: Embedder
-    max_searches: int | None = None  # S3-009: MAX_SEARCHES_PER_RUN
+    # S3-009, refresh only: REFRESH_MAX_REVIEWS (max_reviews when unset) and
+    # MAX_SEARCHES_PER_RUN.
+    refresh_max_reviews: int | None = None
+    max_searches: int | None = None
 
     @classmethod
     def for_connection(cls, conn: Any, settings: Any, embedder: Embedder) -> "Pipeline":
@@ -170,6 +173,7 @@ class Pipeline:
             open_source=lambda: SerpApiReviewSource.from_settings(settings),
             max_reviews=settings.max_reviews_per_run,
             embedder=embedder,
+            refresh_max_reviews=settings.refresh_max_reviews,
             max_searches=settings.max_searches_per_run,
         )
 
@@ -293,8 +297,16 @@ def _run_stage(
 def _ingest(pipeline: Pipeline, run_id: UUID | str, target: dict) -> None:
     """INGESTION: find the place, fetch and store its pages. A target that has
     reviews already is refreshed: new reviews first, then older ones from where
-    the deepest earlier run stopped (S3-009)."""
+    the deepest earlier run stopped (S3-009).
+
+    A first ingestion collects up to max_reviews in one go. A refresh collects up
+    to refresh_max_reviews new reviews and stops at max_searches searches."""
     seen = pipeline.reviews.seen_review_ids_for_target(target["id"], target["owner_id"])
+    if seen:
+        max_reviews = pipeline.refresh_max_reviews or pipeline.max_reviews
+        max_searches = pipeline.max_searches
+    else:
+        max_reviews, max_searches = pipeline.max_reviews, None
     with pipeline.open_source() as source:
         place_id = target["source_place_id"]
         if not place_id:
@@ -303,12 +315,12 @@ def _ingest(pipeline: Pipeline, run_id: UUID | str, target: dict) -> None:
             pipeline.conn.commit()  # remembered even if fetching fails below
         result = source.fetch_reviews(
             target["source_url"],
-            pipeline.max_reviews,
+            max_reviews,
             data_id=place_id,
             known_review_ids=seen,
             older_page_token=target["older_page_token"],
             all_collected=target["all_reviews_collected"],
-            max_searches=pipeline.max_searches,
+            max_searches=max_searches,
         )
     pipeline.raw_pages.replace_for_run(run_id, result.pages)
     if result.place_details:

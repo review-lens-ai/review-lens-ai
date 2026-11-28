@@ -230,6 +230,8 @@ def make_pipeline(
     runs=None,
     open_source=None,
     max_reviews=30,
+    refresh_max_reviews=None,
+    max_searches=None,
 ):
     google = google or FakeGoogleAndSerpApi(log)
     pipeline = Pipeline(
@@ -247,5 +249,7 @@ def make_pipeline(
         ),
         max_reviews=max_reviews,
         embedder=FakeEmbedder(),
+        refresh_max_reviews=refresh_max_reviews,
+        max_searches=max_searches,
     )
     return pipeline, google

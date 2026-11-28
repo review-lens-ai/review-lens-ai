@@ -76,8 +76,8 @@ A failure raises a `ReviewFetchError`. Its `error_code` goes to `mark_failed`, a
 
    | Reason | When |
    |---|---|
-   | `CAP_REACHED` | `MAX_REVIEWS_PER_RUN` **new** reviews fetched (not seen by an earlier run). The last request asks only for the reviews still needed |
-   | `SEARCH_LIMIT` | `MAX_SEARCHES_PER_RUN` searches used, whatever they found |
+   | `CAP_REACHED` | the cap's worth of **new** reviews fetched (not seen by an earlier run): `MAX_REVIEWS_PER_RUN` on a first ingestion, `REFRESH_MAX_REVIEWS` on a refresh. The last request asks only for the reviews still needed |
+   | `SEARCH_LIMIT` | a refresh used `MAX_SEARCHES_PER_RUN` searches, whatever they found. A first ingestion has no search limit: its cap bounds it |
    | `CAUGHT_UP` | a refresh reached reviews the target has, and every older review was collected before (section 3a) |
    | `NO_MORE_PAGES` | the last page had no next-page token |
    | `EMPTY_PAGE` | a page came back with no reviews |
@@ -142,14 +142,14 @@ One request = one SerpApi search, including an empty "no results" answer. Failed
 
 Searches per run = `pages_planned(cap)` = 1 + ⌈(cap − 10) / 20⌉:
 
-| `MAX_REVIEWS_PER_RUN` | Searches per run | Runs per month (one free account) |
+| Cap | Searches per run | Runs per month (one free account) |
 |---|---|---|
-| 100 (default) | 6 | 41 |
+| 100 (`REFRESH_MAX_REVIEWS` default) | 6 | 41 |
 | 200 | 11 | 22 |
-| 500 | 26 | 9 |
+| 500 (`MAX_REVIEWS_PER_RUN` default) | 26 | 9 |
 | 1000 | 51 | 4 |
 
-A refresh costs the same at most, and 1 search when the target is fully collected and nothing is new (section 3a). `MAX_SEARCHES_PER_RUN` (default 15) caps any one run.
+A first ingestion collects up to `MAX_REVIEWS_PER_RUN` (default 500) in one go. A refresh collects up to `REFRESH_MAX_REVIEWS` (default 100) new reviews, costs 1 search when the target is fully collected and nothing is new (section 3a), and never more than `MAX_SEARCHES_PER_RUN` (default 15).
 
 At 1000, one run needs more searches than the hourly limit allows, so it fails partway with `QUOTA_EXCEEDED`. A run of 51 slow requests could also outlast the 10-minute stale-run limit (`STALE_RUN_AFTER`): if the owner then queues the same target again, `create_run` marks the slow run FAILED (`TIMEOUT`) and the worker's late `mark_succeeded` is refused and rolled back. Set a lower value in `backend/.env` for development.
 
@@ -196,5 +196,5 @@ A place with no reviews is **not** an error: the result has no pages. The worker
 - Google's cookie-consent redirect, which servers in the EU can get when following short links.
 - The spike's plan of several sort orders per run (lowest-rated, newest, most relevant).
 - Not yet confirmed against live SerpApi: short-link redirects, the last page having no next-page token, `review_id` staying the same across runs, and a `next_page_token` still working days later (section 3a falls back to walking down if it does not).
-- More than `MAX_REVIEWS_PER_RUN` new reviews between two refreshes: the refresh stops at the cap before reaching seen reviews, leaving a gap between them that no run fills.
+- More than `REFRESH_MAX_REVIEWS` new reviews between two refreshes: the refresh stops at the cap before reaching seen reviews, leaving a gap between them that no run fills.
 - Edited reviews (S3-010): a review already saved keeps its first version.
