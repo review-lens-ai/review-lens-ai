@@ -14,9 +14,16 @@ export function useDeleteTarget(targetId: string, { onDeleted }: { onDeleted: ()
   const { mutate, isPending, error, reset } = useDeleteTargetRequest();
 
   const deleteTarget = useCallback(() => {
+    // The target is already deleted, so leave its page even if reloading the sidebar
+    // list fails: the list catches up on its next load.
     const finish = async () => {
-      await refresh();
-      onDeleted();
+      try {
+        await refresh();
+      } catch {
+        // Nothing to undo; the user must still leave the deleted page.
+      } finally {
+        onDeleted();
+      }
     };
     mutate(
       { targetId },

@@ -1037,6 +1037,7 @@ describe("deleting the target", () => {
       "Analysis: Joe's Pizza",
       "Saved source URL",
       "All 42 persisted reviews",
+      "Q&A history",
       "Ingestion summary",
     ]);
   });
@@ -1060,7 +1061,18 @@ describe("deleting the target", () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/targets"));
     expect(remove).toHaveBeenCalledTimes(1);
     expect(refreshSidebar).toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledWith("Target deleted.");
+    expect(showToast).toHaveBeenCalledWith("Analysis deleted.");
+  });
+
+  it("still leaves the deleted page when reloading the sidebar fails", async () => {
+    deleteReturns(() => new HttpResponse(null, { status: 204 }));
+    refreshSidebar.mockRejectedValueOnce(new Error("offline"));
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete Analysis" }));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/targets"));
+    expect(showToast).toHaveBeenCalledWith("Analysis deleted.");
   });
 
   it("cancel closes the dialog and deletes nothing", async () => {
