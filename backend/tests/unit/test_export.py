@@ -173,3 +173,94 @@ def test_a_name_cannot_start_markdown_or_html_of_its_own():
     text = analysis_markdown(target, _summary(), _run(), [], EXPORTED_AT)
 
     assert text.splitlines()[0] == r"# \# Hacked \<script\>\[x\]\(y\)"
+
+
+# --- Q&A history and the refresh count (S3-018) ----------------------------------
+
+
+def _question(
+    text="What do customers complain about most?", status="ANSWERED", **fields
+):
+    response = {
+        "status": status,
+        "answer": "Mostly the wait times.",
+        "evidence": [
+            {
+                "rating": 1,
+                "review_text": "50 minutes for my food",
+                "reviewed_at": datetime(2026, 2, 26, tzinfo=UTC),
+            }
+        ],
+    }
+    return {
+        "question": text,
+        "created_at": datetime(2026, 11, 21, 10, 5, tzinfo=UTC),
+        "response": {**response, **fields},
+    }
+
+
+def _markdown(questions=None, run=None):
+    return analysis_markdown(
+        _target(), _summary(), run or _run(), [], EXPORTED_AT, questions=questions
+    )
+
+
+def test_there_is_no_q_and_a_section_for_an_analysis_without_questions():
+    assert "Q&A history" not in _markdown([])
+    assert "Q&A history" not in _markdown(None)
+
+
+def test_the_markdown_lists_each_question_with_its_answer_and_cited_reviews():
+    text = _markdown([_question()])
+
+    assert "## Q&A history" in text
+    assert "### 1. What do customers complain about most?" in text
+    assert "Asked 2026-11-21 10:05 UTC. Status: Answered." in text
+    assert "Mostly the wait times." in text
+    assert "> **1 star, 2026-02-26:** 50 minutes for my food" in text
+
+
+def test_questions_keep_the_order_they_were_asked_in():
+    text = _markdown([_question("First?"), _question("Second?")])
+
+    assert text.index("### 1. First?") < text.index("### 2. Second?")
+
+
+def test_a_refused_question_shows_its_status_and_no_evidence():
+    refused = _question(
+        "What's the weather?",
+        status="OUT_OF_SCOPE",
+        answer="I can only answer about these reviews.",
+        evidence=[],
+    )
+
+    text = _markdown([refused])
+
+    assert "Status: Outside these reviews." in text
+    assert "Evidence:" not in text
+
+
+def test_answers_and_quoted_reviews_cannot_start_markdown_of_their_own():
+    risky = {
+        "rating": 2,
+        "review_text": "# Not a heading\n- not a list\n[link](http://x)",
+        "reviewed_at": None,
+    }
+
+    text = _markdown([_question(answer="# Heading\n* item", evidence=[risky])])
+
+    assert "\n\\# Heading\n\\* item" in text
+    assert (
+        "> **2 stars:** \\# Not a heading\n> \\- not a list\n> \\[link\\]\\(http://x\\)"
+        in text
+    )
+
+
+def test_the_last_ingestion_shows_how_many_saved_reviews_were_updated():
+    text = _markdown(run=_run(reviews_updated=3))
+
+    assert "- Reviews updated (edited on the source): 3" in text
+
+
+def test_an_older_run_without_an_updated_count_has_no_such_line():
+    assert "Reviews updated" not in _markdown(run=_run())

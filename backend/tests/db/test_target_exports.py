@@ -12,8 +12,10 @@ import pytest
 
 from app.db import get_connection
 from app.main import app
+from app.repositories.questions import QuestionRepository
 from app.repositories.reviews import ReviewRepository
 from app.repositories.targets import TargetRepository
+from app.schemas.qa import AnswerContext, AnswerResponse, EvidenceReview
 from app.schemas.reviews import ReviewCreate
 from tests.conftest import auth
 
@@ -130,3 +132,89 @@ def test_an_export_needs_a_signed_in_user(api, world, kind):
     response = api.get(f"/api/v1/targets/{world['mine']}/export/{kind}")
 
     assert response.status_code == 401
+
+
+# --- Q&A history in the Markdown (S3-018) ----------------------------------------
+
+
+def _answer(target_id, text, status="ANSWERED", cited=()):
+    """The response the user saw, citing the given reviews (id, rating, text)."""
+    return AnswerResponse(
+        status=status,
+        answer=text,
+        evidence=[
+            EvidenceReview(id=id_, rating=rating, review_text=body, reviewed_at=None)
+            for id_, rating, body in cited
+        ],
+        context=AnswerContext(
+            target_id=target_id,
+            target_name="x",
+            platform="google_maps",
+            reviews_considered=2,
+            reviews_total=2,
+            is_subset=False,
+        ),
+    )
+
+
+def _review_of(conn, target_id, review_text):
+    row = conn.execute(
+        "select id from public.reviews where target_id = %s and review_text = %s",
+        (target_id, review_text),
+    ).fetchone()
+    return row["id"]
+
+
+def test_the_markdown_includes_the_questions_asked_and_the_reviews_they_cited(
+    api, conn, make_token, world
+):
+    cited = _review_of(conn, world["mine"], "Slow line")
+    QuestionRepository(conn).add(
+        world["mine"],
+        world["owner"],
+        "What do customers complain about?",
+        _answer(
+            world["mine"], "Mostly the slow line.", cited=[(cited, 2, "Slow line")]
+        ),
+    )
+
+    text = _export(api, make_token, world["owner"], world["mine"], "analysis").text
+
+    assert "## Q&A history" in text
+    assert "### 1. What do customers complain about?" in text
+    assert "Mostly the slow line." in text
+    assert "> **2 stars:** Slow line" in text
+
+
+def test_the_markdown_never_includes_another_users_questions(
+    api, conn, make_token, world
+):
+    QuestionRepository(conn).add(
+        world["strangers"],
+        world["stranger"],
+        "Secret question about zebras",
+        _answer(world["strangers"], "A secret answer."),
+    )
+
+    text = _export(api, make_token, world["owner"], world["mine"], "analysis").text
+
+    assert "Q&A history" not in text
+    assert "zebras" not in text
+
+
+def test_clearing_the_history_removes_the_section_but_not_the_analysis(
+    api, conn, make_token, world
+):
+    questions = QuestionRepository(conn)
+    questions.add(
+        world["mine"],
+        world["owner"],
+        "A question?",
+        _answer(world["mine"], "An answer."),
+    )
+    questions.clear_for_target(world["mine"], world["owner"])
+
+    text = _export(api, make_token, world["owner"], world["mine"], "analysis").text
+
+    assert "Q&A history" not in text
+    assert "- Saved reviews: 2" in text

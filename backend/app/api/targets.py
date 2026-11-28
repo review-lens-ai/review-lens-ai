@@ -17,6 +17,7 @@ from app.auth import OwnerId
 from app.core.errors import error_responses
 from app.db import get_connection
 from app.platforms import SUPPORTED_PLATFORM
+from app.repositories.questions import QuestionRepository
 from app.repositories.reviews import ReviewRepository
 from app.repositories.targets import TargetRepository
 from app.schemas.reviews import ReviewPage, ReviewSummary
@@ -49,8 +50,15 @@ def get_review_repository(
     return ReviewRepository(conn)
 
 
+def get_question_repository(
+    conn: Annotated[psycopg.Connection, Depends(get_connection)],
+) -> QuestionRepository:
+    return QuestionRepository(conn)
+
+
 Repo = Annotated[TargetRepository, Depends(get_target_repository)]
 ReviewRepo = Annotated[ReviewRepository, Depends(get_review_repository)]
+QuestionRepo = Annotated[QuestionRepository, Depends(get_question_repository)]
 
 
 @router.get("", response_model=TargetList)
@@ -153,15 +161,20 @@ def export_analysis_markdown(
     repo: Repo,
     reviews: ReviewRepo,
     runs: Runs,
+    questions: QuestionRepo,
 ) -> Response:
-    """S3-018: the saved analysis as Markdown. Another user's target is a 404."""
+    """S3-018: the saved analysis as Markdown, with its Q&A history when it has one.
+    Another user's target is a 404."""
     target = repo.get_owned(target_id, owner_id)
     summary = reviews.summary_for_target(target_id, owner_id)
     run = runs.latest_for_target(target_id, owner_id)
     skipped = []
     if run is not None and run["reviews_rejected"] > 0:
         skipped = runs.skipped_reasons(target_id, owner_id, run["id"])
-    text = analysis_markdown(target, summary, run, skipped, datetime.now(UTC))
+    history = questions.list_for_target(target_id, owner_id)
+    text = analysis_markdown(
+        target, summary, run, skipped, datetime.now(UTC), questions=history
+    )
     return _download(text, "text/markdown", target["name"], "analysis")
 
 
