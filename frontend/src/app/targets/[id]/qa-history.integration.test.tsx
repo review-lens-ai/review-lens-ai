@@ -1,6 +1,7 @@
 // Integration tests for saved Q&A history: restoring it when a target is reopened
 // (S3-007) and clearing it (S3-008). The whole workspace page is rendered, and MSW plays
-// the backend, including the history endpoints agreed for S3-006 (src/lib/qa-history.ts).
+// the backend, including the history endpoints from S3-006 (useListQuestions and
+// useClearQuestions in src/lib/generated/api.ts).
 import { focusManager } from "@tanstack/react-query";
 import { delay } from "msw";
 import { describe, expect, it, vi } from "vitest";

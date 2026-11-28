@@ -10,8 +10,12 @@
 import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, isUnauthorized } from "@/lib/api";
-import { type AnswerResponse, useAskQuestion as useAskQuestionRequest } from "@/lib/generated/api";
-import { qaHistoryQueryKey, type SavedQaExchange } from "@/lib/qa-history";
+import {
+  type AnswerResponse,
+  getListQuestionsQueryKey,
+  useAskQuestion as useAskQuestionRequest,
+} from "@/lib/generated/api";
+import type { SavedQaExchange } from "@/lib/qa-history";
 import { askFailureMessage } from "@/lib/questions";
 
 // One question and what happened to it. The question stays with its result, so an
@@ -67,7 +71,7 @@ export function useAskQuestion(
           onSuccess: (response) => {
             settle({ id, question, askedAt, state: "answered", response });
             // The backend saved this one: coming back to the target later shows it too.
-            void queryClient.invalidateQueries({ queryKey: qaHistoryQueryKey(targetId) });
+            void queryClient.invalidateQueries({ queryKey: getListQuestionsQueryKey(targetId) });
           },
           onError: (error) => {
             // A 401 is redirecting to /login, and NOT_FOUND shows the not-found page:

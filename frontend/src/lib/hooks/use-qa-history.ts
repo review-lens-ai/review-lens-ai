@@ -1,16 +1,17 @@
 // S3-007: a target's saved questions and answers. S3-008: clearing them.
 //
-// The requests are hand-written for now (see src/lib/qa-history.ts); a 401 is still
+// The requests are the generated useListQuestions and useClearQuestions; a 401 is
 // handled for every request by the QueryProvider.
 import { useCallback } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, errorMessage, isUnauthorized } from "@/lib/api";
 import {
-  clearQaHistory,
-  getQaHistory,
-  qaHistoryQueryKey,
-  type SavedQaExchange,
-} from "@/lib/qa-history";
+  getListQuestionsQueryKey,
+  type QuestionList,
+  useClearQuestions,
+  useListQuestions,
+} from "@/lib/generated/api";
+import type { SavedQaExchange } from "@/lib/qa-history";
 
 // The target is gone or not this user's. A 404 without this code (e.g. the endpoint not
 // deployed yet) only means the history couldn't load.
@@ -29,11 +30,8 @@ type QaHistoryState = {
 // enabled: false until the Q&A panel is first opened, so a workspace visit that never
 // opens it sends no request.
 export function useQaHistory(targetId: string, { enabled }: { enabled: boolean }): QaHistoryState {
-  const { data, error } = useQuery({
-    queryKey: qaHistoryQueryKey(targetId),
-    queryFn: () => getQaHistory(targetId),
-    enabled,
-  });
+  // One page: the latest questions (the backend's default page size), oldest first.
+  const { data, error } = useListQuestions(targetId, undefined, { query: { enabled } });
 
   return {
     exchanges: data?.items ?? null,
@@ -47,19 +45,30 @@ export function useClearQaHistory(
   { onCleared, onTargetMissing }: { onCleared: () => void; onTargetMissing: () => void },
 ) {
   const queryClient = useQueryClient();
-  const { mutate, isPending, error, reset } = useMutation({
-    mutationFn: () => clearQaHistory(targetId),
-    onSuccess: () => {
-      // Coming back to this target later shows the empty history without a reload.
-      queryClient.setQueryData(qaHistoryQueryKey(targetId), { items: [] });
-      onCleared();
-    },
-    onError: (failure) => {
-      if (isTargetMissing(failure)) onTargetMissing();
-    },
-  });
+  const { mutate, isPending, error, reset } = useClearQuestions();
 
-  const clear = useCallback(() => mutate(), [mutate]);
+  const clear = useCallback(
+    () =>
+      mutate(
+        { targetId },
+        {
+          onSuccess: () => {
+            // Coming back to this target later shows the empty history without a reload.
+            queryClient.setQueryData<QuestionList>(getListQuestionsQueryKey(targetId), {
+              items: [],
+              total: 0,
+              limit: 0,
+              offset: 0,
+            });
+            onCleared();
+          },
+          onError: (failure) => {
+            if (isTargetMissing(failure)) onTargetMissing();
+          },
+        },
+      ),
+    [mutate, targetId, queryClient, onCleared, onTargetMissing],
+  );
 
   // A 401 is redirecting to /login and a missing target shows the not-found page.
   const message =
