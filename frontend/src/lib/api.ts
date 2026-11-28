@@ -45,6 +45,12 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 404 || error.status === 422);
 }
 
+// The target is gone or not this user's (code NOT_FOUND). A 404 without this code, e.g.
+// an endpoint that is not deployed yet, is an ordinary failed request instead.
+export function isTargetMissing(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "NOT_FOUND";
+}
+
 // Every backend call sends the Supabase access token; the backend verifies it.
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { data } = await createClient().auth.getSession();

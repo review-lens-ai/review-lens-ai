@@ -4,7 +4,7 @@
 // handled for every request by the QueryProvider.
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, errorMessage, isUnauthorized } from "@/lib/api";
+import { errorMessage, isTargetMissing, isUnauthorized } from "@/lib/api";
 import {
   getListQuestionsQueryKey,
   type QuestionList,
@@ -12,12 +12,6 @@ import {
   useListQuestions,
 } from "@/lib/generated/api";
 import type { SavedQaExchange } from "@/lib/qa-history";
-
-// The target is gone or not this user's. A 404 without this code (e.g. the endpoint not
-// deployed yet) only means the history couldn't load.
-function isTargetMissing(error: unknown): boolean {
-  return error instanceof ApiError && error.code === "NOT_FOUND";
-}
 
 type QaHistoryState = {
   // null while loading, and when loading failed.
