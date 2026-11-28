@@ -16,6 +16,9 @@ import type { SavedQaExchange } from "@/lib/qa-history";
 type QaHistoryState = {
   // null while loading, and when loading failed.
   exchanges: SavedQaExchange[] | null;
+  // Every saved question, including earlier ones not in `exchanges` (the backend sends
+  // only the latest page). null while loading, and when loading failed.
+  total: number | null;
   // The history couldn't load. Q&A still works; earlier questions just aren't shown.
   failed: boolean;
   targetMissing: boolean;
@@ -29,6 +32,7 @@ export function useQaHistory(targetId: string, { enabled }: { enabled: boolean }
 
   return {
     exchanges: data?.items ?? null,
+    total: data?.total ?? null,
     failed: Boolean(error) && !isUnauthorized(error) && !isTargetMissing(error),
     targetMissing: isTargetMissing(error),
   };
