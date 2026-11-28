@@ -440,7 +440,7 @@ function TargetContextHeader({
         <span>
           {runDetail(run)}
           {run?.status === "FAILED" &&
-            reviewTotal &&
+            !!reviewTotal &&
             ` · Showing ${reviewCount(reviewTotal)} from earlier runs`}
         </span>
       </div>
