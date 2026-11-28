@@ -39,10 +39,13 @@ import {
   skipReasonLabel,
   type IngestionRun,
 } from "@/lib/ingestion-runs";
+import { hasFilters, type ReviewFilters as ReviewFilterChoice } from "@/lib/review-filters";
 import { REVIEWS_PAGE_SIZE, type Review } from "@/lib/reviews";
 import { platformLabel, shortSource, type Target } from "@/lib/targets";
 import { ExportMenu } from "./_components/export-menu";
+import { ReviewFilters } from "./_components/review-filters";
 import { ReviewQaPanel } from "./_components/review-qa-panel";
+import { TargetNameEditor } from "./_components/target-name-editor";
 
 // S2-009: the header button that opens and closes the docked Q&A panel.
 type QaToggle = { open: boolean; panelId: string; buttonId: string; onToggle: () => void };
@@ -207,7 +210,7 @@ function TargetWorkspace({
       <TargetContextHeader
         target={target}
         run={run}
-        reviewsKept={reviews.total}
+        reviewsKept={reviews.datasetTotal}
         ingest={ingest}
         qa={qa}
       />
@@ -216,7 +219,7 @@ function TargetWorkspace({
         <RunFailedBanner
           run={run}
           reasons={skippedReasons}
-          reviewsKept={reviews.total}
+          reviewsKept={reviews.datasetTotal}
           ingest={ingest}
         />
       )}
@@ -227,7 +230,7 @@ function TargetWorkspace({
             {completedMessage(
               run,
               platformLabel(target.platform),
-              reviews.reviews === null ? null : reviews.total,
+              reviews.reviews === null ? null : reviews.datasetTotal,
             )}
             <button
               type="button"
@@ -248,7 +251,7 @@ function TargetWorkspace({
             {partialMessage(
               run,
               platformLabel(target.platform),
-              reviews.reviews === null ? null : reviews.total,
+              reviews.reviews === null ? null : reviews.datasetTotal,
             )}
             <button
               type="button"
@@ -292,7 +295,7 @@ function TargetWorkspace({
         >
           <ReviewQaPanel
             target={target}
-            reviewTotal={everIngested && reviews.reviews === null ? null : reviews.total}
+            reviewTotal={everIngested && reviews.reviews === null ? null : reviews.datasetTotal}
             onNotFound={() => setQaNotFound(true)}
             onClose={closeQa}
           />
@@ -325,6 +328,9 @@ function TargetWorkspace({
                 everIngested={everIngested}
                 reviews={reviews.reviews}
                 total={reviews.total}
+                datasetTotal={reviews.datasetTotal}
+                filters={reviews.filters}
+                onApplyFilters={reviews.applyFilters}
                 page={reviews.page}
                 failed={reviews.failed}
                 pageLoading={reviews.pageLoading}
@@ -391,7 +397,7 @@ function TargetContextHeader({
               Switch target
             </Link>
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight">{target.name}</h1>
+          <TargetNameEditor target={target} />
           <div className="flex flex-wrap items-center gap-3">
             <PlatformBadge platform={target.platform} />
             <a
@@ -624,6 +630,9 @@ function ReviewsPanel({
   everIngested,
   reviews,
   total,
+  datasetTotal,
+  filters,
+  onApplyFilters,
   page,
   failed,
   pageLoading,
@@ -633,16 +642,22 @@ function ReviewsPanel({
 }: {
   everIngested: boolean;
   reviews: Review[] | null;
+  // The reviews matching the filters (all when none), and every saved review.
   total: number;
+  datasetTotal: number;
+  filters: ReviewFilterChoice;
+  onApplyFilters: (filters: ReviewFilterChoice) => Promise<boolean>;
   page: number;
   failed: boolean;
   pageLoading: boolean;
   pageFailed: boolean;
-  onPage: (page: number) => void;
+  onPage: (page: number) => Promise<boolean>;
   highlightId: string | null;
 }) {
   const firstReviewRef = useRef<HTMLDivElement>(null);
-  if (!everIngested || (reviews !== null && total === 0)) {
+  const filtered = hasFilters(filters);
+  // No saved reviews at all. A filter that matches nothing is not this (S3-016).
+  if (!everIngested || (reviews !== null && datasetTotal === 0)) {
     return (
       // The one Ingest button lives in the header above, so this only points to it.
       <EmptyState
@@ -673,10 +688,25 @@ function ReviewsPanel({
   }
 
   // e.g. "Showing 13–24 of 60": the range is this page, the total is every review.
+  // Filtered: "Showing 1–12 of 37 matching reviews (739 in all)".
   const first = page * REVIEWS_PAGE_SIZE + 1;
   const last = page * REVIEWS_PAGE_SIZE + reviews.length;
   const hasPrevious = page > 0;
   const hasNext = last < total;
+  const filterBar = <ReviewFilters applied={filters} onApply={onApplyFilters} busy={pageLoading} />;
+
+  if (filtered && total === 0) {
+    return (
+      <section className="flex flex-col gap-4">
+        <h2 className="text-xl font-semibold">Reviews</h2>
+        {filterBar}
+        <EmptyState
+          icon={<SearchXIcon />}
+          message={`No reviews match these filters. All ${reviewCount(datasetTotal)} are still saved; change or clear the filters to see them.`}
+        />
+      </section>
+    );
+  }
 
   // Next/Previous: once the new page is on screen, jump to its first review so it is
   // clear the page changed (the buttons sit far below the list).
@@ -692,11 +722,24 @@ function ReviewsPanel({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xl font-semibold">Reviews</h2>
+        <div className="flex flex-col gap-1">
+          <h2 className="text-xl font-semibold">Reviews</h2>
+          {/* S3-015: say plainly what the list holds and in what order: the complete
+              saved dataset, or (S3-016) only the reviews matching the filters. Each card
+              shows its own rating, text and date. */}
+          <p className="text-sm text-muted-foreground">
+            {filtered
+              ? "Only reviews that match your filters · newest first"
+              : `All ${reviewCount(datasetTotal)} saved for this target · newest first`}
+          </p>
+        </div>
         <p className="text-sm text-muted-foreground">
-          Showing {first}–{last} of {total}
+          {filtered
+            ? `Showing ${first}–${last} of ${total} matching (${datasetTotal} in all)`
+            : `Showing ${first}–${last} of ${total}`}
         </p>
       </div>
+      {filterBar}
       <div
         ref={firstReviewRef}
         className="grid scroll-mt-4 items-start gap-4 @xl:grid-cols-2 @4xl:grid-cols-3"
