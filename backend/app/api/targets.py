@@ -44,6 +44,9 @@ REVIEW_PAGE_SIZE = 50
 MAX_REVIEW_PAGE_SIZE = 100
 # Postgres rejects an OFFSET past bigint (a 500); no UI pages this deep anyway.
 MAX_REVIEW_OFFSET = 100_000
+# S3-014: the most review ids one request may name. An answer's matching reviews are
+# at most a few dozen (6 tool calls of up to 10 reviews), so this is generous.
+MAX_REVIEW_IDS = 100
 
 
 def get_target_repository(
@@ -154,6 +157,7 @@ def list_target_reviews(
     limit: Annotated[int, Query(ge=1, le=MAX_REVIEW_PAGE_SIZE)] = REVIEW_PAGE_SIZE,
     offset: Annotated[int, Query(ge=0, le=MAX_REVIEW_OFFSET)] = 0,
     around: UUID | None = None,
+    ids: Annotated[list[UUID] | None, Query(max_length=MAX_REVIEW_IDS)] = None,
 ) -> dict:
     """S1-022: one page of a target's saved reviews, through its owner only.
     Another user's target is a 404, indistinguishable from one that does not exist.
@@ -161,6 +165,11 @@ def list_target_reviews(
     S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
     keep only the matching reviews. total then counts the matches, so pages and
     "12 of 739" follow the filter. No filter returns every review, as before.
+
+    S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+    reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+    target's reviews matches nothing, so another target's or user's review never
+    comes back; total counts only the ones found.
 
     around: the id of one review. The page that holds it is returned (offset is
     ignored), so a link to a review can open on the right page. A review that is
@@ -176,13 +185,25 @@ def list_target_reviews(
     """
     if around is not None:
         offset = reviews.page_offset_of(
-            target_id, owner_id, around, limit=limit, review_filter=matching
+            target_id,
+            owner_id,
+            around,
+            limit=limit,
+            review_filter=matching,
+            review_ids=ids,
         )
     return {
         "items": reviews.list_for_target(
-            target_id, owner_id, limit=limit, offset=offset, review_filter=matching
+            target_id,
+            owner_id,
+            limit=limit,
+            offset=offset,
+            review_filter=matching,
+            review_ids=ids,
         ),
-        "total": reviews.count_for_target(target_id, owner_id, matching),
+        "total": reviews.count_for_target(
+            target_id, owner_id, matching, review_ids=ids
+        ),
         "limit": limit,
         "offset": offset,
     }
