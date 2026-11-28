@@ -469,7 +469,7 @@ function DeleteTargetButton({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const onDeleted = useCallback(() => {
-    toast.success("Target deleted.");
+    toast.success("Analysis deleted.");
     router.replace("/targets");
   }, [router]);
   const { deleteTarget, deleting, error, reset } = useDeleteTarget(target.id, { onDeleted });
@@ -508,8 +508,8 @@ function DeleteTargetButton({
   );
 }
 
-// S3-005: what deleting removes (docs/architecture/target-deletion.md). Lists only data
-// that exists today: Q&A history joins the list once it is saved (S3-006).
+// S3-005: what deleting removes (docs/architecture/target-deletion.md), including the
+// saved Q&A history (S3-006), which is deleted with the analysis.
 function DeletedDataList({ target, reviewTotal }: { target: Target; reviewTotal: number | null }) {
   const reviews = persistedReviewsLabel(reviewTotal);
 
@@ -520,6 +520,7 @@ function DeletedDataList({ target, reviewTotal }: { target: Target; reviewTotal:
         <li>Analysis: {target.name}</li>
         <li>Saved source URL</li>
         {reviews && <li>{reviews}</li>}
+        <li>Q&amp;A history</li>
         <li>Ingestion summary</li>
       </ul>
     </div>
