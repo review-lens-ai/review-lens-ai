@@ -44,7 +44,7 @@ import {
   type IngestionRun,
 } from "@/lib/ingestion-runs";
 import { hasFilters, type ReviewFilters as ReviewFilterChoice } from "@/lib/review-filters";
-import { REVIEWS_PAGE_SIZE, type Review } from "@/lib/reviews";
+import { persistedReviewsLabel, REVIEWS_PAGE_SIZE, type Review } from "@/lib/reviews";
 import { platformLabel, shortSource, type Target } from "@/lib/targets";
 import { ReviewFilters } from "./_components/review-filters";
 import { ReviewQaPanel } from "./_components/review-qa-panel";
@@ -299,6 +299,7 @@ function TargetWorkspace({
         >
           <ReviewQaPanel
             target={target}
+            open={qaOpen}
             reviewTotal={everIngested && reviews.reviews === null ? null : reviews.datasetTotal}
             onNotFound={() => setQaNotFound(true)}
             onClose={closeQa}
@@ -510,13 +511,7 @@ function DeleteTargetButton({
 // S3-005: what deleting removes (docs/architecture/target-deletion.md), including the
 // saved Q&A history (S3-006), which is deleted with the analysis.
 function DeletedDataList({ target, reviewTotal }: { target: Target; reviewTotal: number | null }) {
-  // No count while the reviews load, and no line for a target without reviews.
-  const reviews =
-    reviewTotal === 1
-      ? "The 1 persisted review"
-      : reviewTotal
-        ? `All ${reviewTotal} persisted reviews`
-        : null;
+  const reviews = persistedReviewsLabel(reviewTotal);
 
   return (
     <div className="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
