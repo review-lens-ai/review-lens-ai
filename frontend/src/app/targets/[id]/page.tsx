@@ -46,6 +46,7 @@ import {
 import { hasFilters, type ReviewFilters as ReviewFilterChoice } from "@/lib/review-filters";
 import { persistedReviewsLabel, REVIEWS_PAGE_SIZE, type Review } from "@/lib/reviews";
 import { platformLabel, shortSource, type Target } from "@/lib/targets";
+import { ExportMenu } from "./_components/export-menu";
 import { ReviewFilters } from "./_components/review-filters";
 import { ReviewQaPanel } from "./_components/review-qa-panel";
 import { TargetNameEditor } from "./_components/target-name-editor";
@@ -433,6 +434,7 @@ function TargetContextHeader({
             Ask about reviews
           </Button>
           <IngestButton ingest={ingest} />
+          <ExportMenu targetId={target.id} hasReviews={reviewsKept > 0} />
           <DeleteTargetButton target={target} reviewTotal={reviewTotal} />
         </div>
       </div>
