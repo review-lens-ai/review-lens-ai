@@ -106,7 +106,9 @@ function backendHas(
 ) {
   const targetUrl = `${API}/api/v1/targets/${id}`;
   const historyRequests = vi.fn(
-    typeof history === "function" ? history : () => jsonResponse({ items: history }),
+    typeof history === "function"
+      ? history
+      : () => jsonResponse({ items: history, total: history.length, limit: 100, offset: 0 }),
   );
   server.use(
     http.get(targetUrl, () => jsonResponse(target({ id, name, ingestion_status: "COMPLETED" }))),
@@ -327,6 +329,78 @@ describe("restoring saved Q&A history", () => {
       "How fast is service?",
     ]);
     await waitFor(() => expect(historyRequests).toHaveBeenCalledTimes(2));
+  });
+});
+
+// A target with 150 saved questions: the backend sends only the latest page (here the two
+// newest), with total counting all of them.
+function backendHasLongHistory() {
+  return backendHas(PIZZA_ID, "L'industrie Pizzeria", () =>
+    jsonResponse({ items: PIZZA_HISTORY, total: 150, limit: 100, offset: 0 }),
+  );
+}
+
+describe("a history longer than one page", () => {
+  it("counts every saved question and says the earlier ones aren't shown", async () => {
+    backendHasLongHistory();
+
+    await openQaPanel();
+
+    const panel = qaPanel();
+    expect(panel.textContent).toContain("150 questions · 631 reviews");
+    within(panel).getByText(/Showing your latest 2 questions\. 148 earlier ones are saved/);
+    expect(askedQuestions()).toHaveLength(2);
+  });
+
+  it("the Clear dialog counts every saved question, not just the ones shown", async () => {
+    backendHasLongHistory();
+    await openQaPanel();
+
+    fireEvent.click(clearButton());
+
+    const dialog = await screen.findByRole("alertdialog");
+    within(dialog).getByText(/remove the 150 saved questions and answers/);
+  });
+
+  it("after clearing, the count is zero and the earlier-questions note is gone", async () => {
+    backendHasLongHistory();
+    clearingReturns(PIZZA_ID, () => new HttpResponse(null, { status: 204 }));
+    await openQaPanel();
+    fireEvent.click(clearButton());
+    const dialog = await screen.findByRole("alertdialog");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear Q&A History" }));
+
+    await screen.findByText("Q&A history cleared");
+    const panel = qaPanel();
+    expect(panel.textContent).toContain("0 questions · 631 reviews");
+    expect(within(panel).queryByText(/earlier ones are saved/)).toBeNull();
+  });
+
+  it("a new answer adds to the full count", async () => {
+    backendHasLongHistory();
+    server.use(
+      http.post(`${API}/api/v1/targets/${PIZZA_ID}/questions`, () =>
+        jsonResponse(answer(PIZZA_ID, "Service is quick at lunch.")),
+      ),
+    );
+    await openQaPanel();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), {
+      target: { value: "How fast is service?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ask ReviewLens" }));
+
+    await screen.findByText("Service is quick at lunch.");
+    expect(qaPanel().textContent).toContain("151 questions · 631 reviews");
+  });
+
+  it("a short history has no earlier-questions note", async () => {
+    backendHas(PIZZA_ID, "L'industrie Pizzeria", PIZZA_HISTORY);
+
+    await openQaPanel();
+
+    expect(within(qaPanel()).queryByText(/earlier ones? (is|are) saved/)).toBeNull();
   });
 });
 
