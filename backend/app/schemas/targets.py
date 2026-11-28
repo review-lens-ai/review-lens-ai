@@ -11,7 +11,7 @@ MAX_NAME_LENGTH = 200
 
 def clean_target_name(value: str) -> str:
     """The name without surrounding whitespace; ValueError if it can't be used.
-    The one set of name rules, shared by TargetCreate and TargetRename."""
+    The one set of name rules, shared by TargetCreate, TargetRename and TargetCopy."""
     value = value.strip()
     if not value:
         raise ValueError("Enter a name for what you want to analyze.")
@@ -51,6 +51,21 @@ class TargetCreate(BaseModel):
 class TargetRename(BaseModel):
     """S3-002: the only thing a rename may change is the name (S3-BR-002). Any
     other key, such as source_url or owner_id, is ignored."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str) -> str:
+        return clean_target_name(value)
+
+
+class TargetCopy(BaseModel):
+    """S3-003: Save As takes only the copy's name (S3-BR-005). The copy keeps the
+    original's place and reviews, so any other key, such as source_url or
+    owner_id, is ignored."""
 
     model_config = ConfigDict(extra="ignore")
 

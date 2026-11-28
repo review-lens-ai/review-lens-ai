@@ -21,9 +21,11 @@ from app.db import get_connection
 from app.platforms import SUPPORTED_PLATFORM
 from app.repositories.questions import QuestionRepository
 from app.repositories.reviews import ReviewRepository
+from app.repositories.target_copies import TargetCopyRepository
 from app.repositories.targets import TargetRepository
 from app.schemas.reviews import ReviewPage, ReviewSummary
 from app.schemas.targets import (
+    TargetCopy,
     TargetCreate,
     TargetList,
     TargetRename,
@@ -64,7 +66,14 @@ def get_question_repository(
     return QuestionRepository(conn)
 
 
+def get_target_copy_repository(
+    conn: Annotated[psycopg.Connection, Depends(get_connection)],
+) -> TargetCopyRepository:
+    return TargetCopyRepository(conn)
+
+
 Repo = Annotated[TargetRepository, Depends(get_target_repository)]
+CopyRepo = Annotated[TargetCopyRepository, Depends(get_target_copy_repository)]
 ReviewRepo = Annotated[ReviewRepository, Depends(get_review_repository)]
 QuestionRepo = Annotated[QuestionRepository, Depends(get_question_repository)]
 
@@ -267,6 +276,22 @@ def rename_target(
     URL, reviews and Q&A stay (S3-BR-002). A bad name is a 422; another user's
     target is a 404, the same as a missing one (S3-BR-004)."""
     return repo.rename_owned(target_id, owner_id, payload.name)
+
+
+@router.post(
+    "/{target_id}/copy",
+    status_code=201,
+    response_model=TargetResponse,
+    responses=error_responses(404),
+)
+def copy_target(
+    target_id: UUID, payload: TargetCopy, owner_id: OwnerId, copies: CopyRepo
+) -> dict:
+    """S3-003 Save As: copy one of your own targets into a new, separate one with
+    its current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is
+    a 422; another user's target is a 404, the same as a missing one. Either way
+    nothing is created."""
+    return copies.copy_owned(target_id, owner_id, payload.name)
 
 
 @router.post("", status_code=201, response_model=TargetResponse)
