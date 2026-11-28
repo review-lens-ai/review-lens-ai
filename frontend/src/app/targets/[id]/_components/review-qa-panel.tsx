@@ -41,6 +41,7 @@ import { ConfirmDialog } from "@/app/_components/confirm-dialog";
 import { EmptyState } from "@/app/_components/empty-state";
 import { ReviewCard } from "@/app/_components/review-card";
 import { AskQuestionContext, FollowUpSuggestions } from "./follow-up-suggestions";
+import { MatchingReviews } from "./matching-reviews";
 import { Button } from "@/app/_components/ui/button";
 import { Skeleton } from "@/app/_components/ui/skeleton";
 import type { AnswerResponse, AnswerStatus } from "@/lib/generated/api";
@@ -630,6 +631,12 @@ function Answer({ response }: { response: AnswerResponse }) {
           </ul>
         </details>
       )}
+      {/* S3-014: every review ReviewLens read for this answer, not only the cited ones. */}
+      <MatchingReviews
+        targetId={response.context.target_id}
+        reviewIds={response.matching_review_ids ?? []}
+        isSubset={is_subset}
+      />
     </article>
   );
 }
