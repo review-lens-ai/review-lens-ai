@@ -426,7 +426,7 @@ function TargetContextHeader({
             Ask about reviews
           </Button>
           <IngestButton ingest={ingest} />
-          <ExportMenu targetId={target.id} hasReviews={reviewsKept > 0} />
+          <ExportMenu targetId={target.id} hasReviews={(reviewTotal ?? 0) > 0} />
           <DeleteTargetButton target={target} reviewTotal={reviewTotal} />
         </div>
       </div>
