@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # refresh can never spend more than this. A first ingestion is bounded by
     # max_reviews_per_run instead.
     max_searches_per_run: int = 15
+    # Review Story: the fewest saved reviews a target needs for a story. Fewer gives
+    # 409 NOT_ENOUGH_REVIEWS and queues nothing (docs/architecture/review-story.md).
+    story_min_reviews: int = 30
 
     # Q&A (S2-010). qa_model is an OpenRouter model id, e.g. "provider/model-name".
     qa_model: str | None = None

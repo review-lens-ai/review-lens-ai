@@ -20,6 +20,7 @@ def test_settings_load_with_required_vars(required_env):
     assert settings.max_reviews_per_run == 500
     assert settings.refresh_max_reviews == 100
     assert settings.max_searches_per_run == 15
+    assert settings.story_min_reviews == 30
 
 
 def test_missing_required_var_fails_with_clear_message(required_env, monkeypatch):
