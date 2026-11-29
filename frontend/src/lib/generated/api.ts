@@ -2650,8 +2650,8 @@ export const getRetryStoryUrl = (targetId: string,
 
 /**
  * Queue a failed story again. The worker keeps the steps that already
- * finished, so the model calls that worked are not paid for twice. Only a failed
- * story can be retried (409 otherwise).
+ * finished, so the model calls that worked are not paid for twice. Only the
+ * newest story can be retried, if it failed (409 otherwise).
  * @summary Retry Story
  */
 export const retryStory = async (targetId: string,
@@ -2706,8 +2706,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Queue a failed story again. The worker keeps the steps that already
- * finished, so the model calls that worked are not paid for twice. Only a failed
- * story can be retried (409 otherwise).
+ * finished, so the model calls that worked are not paid for twice. Only the
+ * newest story can be retried, if it failed (409 otherwise).
  * @summary Retry Story
  */
 export const useRetryStory = <TError = ErrorType<ErrorResponse>,

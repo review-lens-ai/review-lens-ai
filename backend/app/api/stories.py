@@ -37,6 +37,7 @@ from app.core.errors import (
     error_responses,
 )
 from app.db import get_connection
+from app.repositories.review_stories import ReviewStoryRepository
 from app.repositories.reviews import ReviewRepository
 from app.repositories.targets import TargetRepository
 from app.schemas.stories import (
@@ -81,8 +82,9 @@ class StoryStore(Protocol):
     def get(self, target_id: UUID, story_id: UUID, owner_id: str) -> dict | None: ...
 
     def retry(self, target_id: UUID, story_id: UUID, owner_id: str) -> dict:
-        """Requeue a FAILED job, keeping its stage_results. StoryInProgressError if
-        another job is active."""
+        """Requeue the newest job if it FAILED, keeping its stage_results.
+        StoryInProgressError if another job is active, StoryLimitReachedError if
+        the target already has a story this month."""
         ...
 
     def delete(self, target_id: UUID, story_id: UUID, owner_id: str) -> None: ...
@@ -91,10 +93,9 @@ class StoryStore(Protocol):
 def get_story_store(
     conn: Annotated[psycopg.Connection, Depends(get_connection)],
 ) -> StoryStore:
-    """The story repository from Review Story issue 1 (storage). Until it is merged
-    there is no review_stories table to read, so this is not wired yet; the tests
-    replace it with an in-memory store."""
-    raise NotImplementedError("Review story storage (issue 1) is not merged yet.")
+    """The story repository (review_stories). API tests replace it with an
+    in-memory store."""
+    return ReviewStoryRepository(conn)
 
 
 Stories = Annotated[StoryStore, Depends(get_story_store)]
@@ -204,8 +205,8 @@ def retry_story(
     targets: Targets,
 ) -> dict:
     """Queue a failed story again. The worker keeps the steps that already
-    finished, so the model calls that worked are not paid for twice. Only a failed
-    story can be retried (409 otherwise)."""
+    finished, so the model calls that worked are not paid for twice. Only the
+    newest story can be retried, if it failed (409 otherwise)."""
     targets.get_owned(target_id, owner_id)
     row = _require(stories.get(target_id, story_id, owner_id))
     if row["status"] != "FAILED":

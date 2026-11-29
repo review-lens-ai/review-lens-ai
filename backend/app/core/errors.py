@@ -55,6 +55,14 @@ class StoryInProgressError(ConflictError):
     message = "A story is already being made for this analysis."
 
 
+class StoryLimitReachedError(ConflictError):
+    """Review Story: the target already has a story this month (one per analysis per
+    calendar month, UTC). A failed story does not count."""
+
+    code = "STORY_LIMIT_REACHED"
+    message = "This analysis already has a story this month."
+
+
 def error_body(code: str, message: str, details: list[dict] | None = None) -> dict:
     error = {"code": code, "message": message, "details": details or None}
     return ErrorResponse(error=error).model_dump(exclude_none=True)
