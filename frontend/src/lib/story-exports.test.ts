@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../../contracts/review_story_restaurant.json";
+import { formatReviewDate } from "./reviews";
 import { formatCounts, storySlides, type ReviewStory } from "./story";
 import {
   RECOMMENDED_FORMAT,
@@ -47,9 +48,9 @@ describe.each(FILE_FORMATS)("the %s", (format) => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
-  it("names the target and when the story was made", () => {
+  it("names the target and when the story was made, in the user's time zone", () => {
     expect(markdown).toMatch(/^# Joe's Pizza: Review Story/);
-    expect(markdown).toContain("Generated 2026-11-27 from 42 reviews.");
+    expect(markdown).toContain(`Generated ${formatReviewDate(story.finished_at)} from 42 reviews.`);
   });
 
   it("quotes real review text and leaves out a review that is gone", () => {
@@ -130,10 +131,11 @@ describe("the report", () => {
     expect(report).toContain("- Keywords searched: `order`, `cashier`, `counter`, `manager`");
   });
 
-  it("quotes every cited review with its stars and date", () => {
+  it("quotes every cited review with its stars and date, in the user's time zone", () => {
+    const quote = story.quotes.find((q) => q.review_text.startsWith("Our order was wrong twice"))!;
     expect(report).toContain(
       "> Our order was wrong twice and the manager didn't seem to care. Won't be back.\n>\n" +
-        "> 1 star, 2026-10-04",
+        `> 1 star, ${formatReviewDate(quote.reviewed_at!)}`,
     );
   });
 

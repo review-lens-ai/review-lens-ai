@@ -2,6 +2,7 @@
 // outline and report are built here from the same story the slides show, using the same
 // slide order (storySlides) and number formats (formatCounts), so all three agree.
 import { safeFilename } from "@/lib/filenames";
+import { formatReviewDate } from "@/lib/reviews";
 import {
   formatCounts,
   formatRating,
@@ -145,9 +146,10 @@ function slideTitle(slide: StorySlide): string {
   return `Biggest gap ${slide.rank}: ${inline(slide.phase.name)}`;
 }
 
+// Dates are saved in UTC and shown in the user's own time zone, as the app shows them.
 function generated(story: ReviewStory): string {
   const count = story.content.review_count;
-  return `Generated ${story.finished_at.slice(0, 10)} from ${count} ${count === 1 ? "review" : "reviews"}.`;
+  return `Generated ${formatReviewDate(story.finished_at)} from ${count} ${count === 1 ? "review" : "reviews"}.`;
 }
 
 function overall(slide: Extract<StorySlide, { kind: "intro" }>): string {
@@ -159,7 +161,7 @@ function stars(quote: StoryQuote): string {
 }
 
 function date(quote: StoryQuote): string {
-  return quote.reviewed_at ? `, ${quote.reviewed_at.slice(0, 10)}` : "";
+  return quote.reviewed_at ? `, ${formatReviewDate(quote.reviewed_at)}` : "";
 }
 
 // Model and review text on one line, so a stray line break cannot start a new heading,
