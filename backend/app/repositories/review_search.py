@@ -204,6 +204,28 @@ class ReviewSearchRepository:
             [*params, _vector_literal(vector), limit],
         ).fetchall()
 
+    def sample_per_rating(self, per_rating: int) -> list[dict]:
+        """Up to `per_rating` reviews from each star level, 1 star first. Within a
+        level the longest come first and the id breaks ties, so the same reviews
+        always give the same sample (Review Story, services/stories/sampling.py)."""
+        return self._conn.execute(
+            f"""
+            select {_REVIEW_COLUMNS}
+              from (
+                    select {_REVIEW_COLUMNS},
+                           row_number() over (
+                               partition by rating
+                               order by length(review_text) desc, id
+                           ) as place
+                      from public.reviews
+                     where target_id = %s
+                   ) ranked
+             where place <= %s
+             order by rating, place
+            """,
+            (self.target_id, per_rating),
+        ).fetchall()
+
     def get_many(self, review_ids: list[UUID]) -> list[dict]:
         """These reviews of the target, if they are in it; others are left out."""
         return self._conn.execute(
