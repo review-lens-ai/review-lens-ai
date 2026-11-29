@@ -26,6 +26,11 @@ class LabelBook:
         self._by_review[review_id] = source
         return source
 
+    def review_ids(self) -> list[UUID]:
+        """Every review labelled in this question, in label order (R1 first): the
+        order the model was first shown them."""
+        return list(self._by_review)
+
     def review_id_for(self, label: str) -> UUID | None:
         """The review a label was given to in this question, or None."""
         return next(
