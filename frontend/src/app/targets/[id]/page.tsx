@@ -50,6 +50,7 @@ import { platformLabel, shortSource, type Target } from "@/lib/targets";
 import { ExportMenu } from "./_components/export-menu";
 import { ReviewFilters } from "./_components/review-filters";
 import { ReviewQaPanel } from "./_components/review-qa-panel";
+import { StoryPanel } from "./_components/story-panel";
 import { TargetNameEditor } from "./_components/target-name-editor";
 
 // S2-009: the header button that opens and closes the docked Q&A panel.
@@ -348,6 +349,9 @@ function TargetWorkspace({
                 highlightId={focusReviewId}
               />
             </TabsContent>
+            <TabsContent value="story">
+              <StoryPanel targetId={id} targetName={target.name} />
+            </TabsContent>
           </div>
         </div>
       </div>
@@ -540,6 +544,7 @@ function WorkspaceTabs({ className = "" }: { className?: string }) {
     <TabsList variant="line" className={`h-11 px-4 ${className}`}>
       <TabsTrigger value="ingestion">Ingestion</TabsTrigger>
       <TabsTrigger value="reviews">Reviews</TabsTrigger>
+      <TabsTrigger value="story">Story</TabsTrigger>
     </TabsList>
   );
 }

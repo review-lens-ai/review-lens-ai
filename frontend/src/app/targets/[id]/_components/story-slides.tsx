@@ -43,7 +43,7 @@ export function StorySlides({ story, targetName }: { story: ReviewStory; targetN
       // One snap point per slide. With full-width slides this changes nothing in the browser,
       // but without layout (tests) Embla would otherwise merge every slide into one snap.
       opts={{ containScroll: false }}
-      aria-label="Review Story"
+      aria-label="Story slides"
       className="w-full max-w-[440px]"
     >
       <div role="group" aria-label="Slides" className="mb-3 flex gap-1">

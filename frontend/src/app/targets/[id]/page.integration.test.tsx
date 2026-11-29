@@ -393,13 +393,13 @@ describe("workspace layout", () => {
     expect(ingestButtons()[0].textContent).toBe("Ingest reviews");
   });
 
-  it("shows the Ingestion and Reviews tabs", async () => {
+  it("shows the Ingestion, Reviews and Story tabs", async () => {
     backendHas(null);
 
     await openWorkspace("Not ingested");
 
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent);
-    expect(tabs).toEqual(["Ingestion", "Reviews"]);
+    expect(tabs).toEqual(["Ingestion", "Reviews", "Story"]);
   });
 
   it("the Ingestion tab shows the latest run's counts", async () => {

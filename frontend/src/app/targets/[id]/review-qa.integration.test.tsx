@@ -400,6 +400,7 @@ describe("Review Q&A panel", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Ingestion",
       "Reviews",
+      "Story",
     ]);
   });
 
