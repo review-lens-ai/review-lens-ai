@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import fixture from "../../../backend/app/fixtures/review_story_restaurant.json";
+import fixture from "../../../contracts/review_story_restaurant.json";
 import { formatCounts, formatRating, quotesFor, storySlides, type ReviewStory } from "./story";
 
-// Assigning the backend's fixture to the type checks the two still agree.
-const story: ReviewStory = fixture;
+// Assigning the shared fixture to the type checks the two still agree.
+// JSON gives status as a plain string; the backend contract test checks it is COMPLETED.
+const story: ReviewStory = { ...fixture, status: "COMPLETED", error_code: null };
 
 describe("storySlides", () => {
   it("starts with the headline, then what to keep doing, then phases biggest gap first", () => {

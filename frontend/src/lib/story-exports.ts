@@ -147,7 +147,7 @@ function slideTitle(slide: StorySlide): string {
 
 function generated(story: ReviewStory): string {
   const count = story.content.review_count;
-  return `Generated ${story.generated_at.slice(0, 10)} from ${count} ${count === 1 ? "review" : "reviews"}.`;
+  return `Generated ${story.finished_at.slice(0, 10)} from ${count} ${count === 1 ? "review" : "reviews"}.`;
 }
 
 function overall(slide: Extract<StorySlide, { kind: "intro" }>): string {

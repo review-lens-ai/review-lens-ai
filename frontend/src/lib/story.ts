@@ -43,10 +43,22 @@ export type StoryContent = {
   phases: StoryPhase[]; // biggest gap first
 };
 
-export type ReviewStory = {
+// One story generation. A story is made by a background job, like an ingestion run.
+export type ReviewStoryJob = {
   id: string;
   target_id: string;
-  generated_at: string;
+  status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error_code: "MODEL_UNAVAILABLE" | "INVALID_MODEL_REPLY" | "TIMEOUT" | "UNEXPECTED" | null;
+};
+
+// A finished story: only a completed job has content.
+export type ReviewStory = ReviewStoryJob & {
+  status: "COMPLETED";
+  finished_at: string;
+  error_code: null;
   content: StoryContent;
   quotes: StoryQuote[];
 };
