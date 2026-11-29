@@ -13,7 +13,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/app/_components/ui/dropdown-menu";
-import { Input } from "@/app/_components/ui/input";
 import { errorMessage } from "@/lib/api";
 import {
   cleanFilename,
@@ -22,17 +21,17 @@ import {
   saveFile,
   type ExportKind,
 } from "@/lib/exports";
+import { SaveAsForm } from "./save-as-form";
 
 const EXPORT_KINDS: ExportKind[] = ["reviews", "analysis"];
 
 // A file that is fetched and waiting for the user to confirm its name.
-type ReadyExport = { kind: ExportKind; blob: Blob };
+type ReadyExport = { kind: ExportKind; blob: Blob; filename: string };
 
 export function ExportMenu({ targetId, hasReviews }: { targetId: string; hasReviews: boolean }) {
   // True while a file is being fetched, so the button shows progress and the menu waits.
   const [exporting, setExporting] = useState(false);
   const [ready, setReady] = useState<ReadyExport | null>(null);
-  const [filename, setFilename] = useState("");
   const [failure, setFailure] = useState<string | null>(null);
 
   async function onChoose(kind: ExportKind) {
@@ -41,8 +40,7 @@ export function ExportMenu({ targetId, hasReviews }: { targetId: string; hasRevi
     setFailure(null);
     try {
       const file = await fetchExport(targetId, kind);
-      setFilename(file.filename);
-      setReady({ kind, blob: file.blob });
+      setReady({ kind, blob: file.blob, filename: file.filename });
     } catch (error) {
       setFailure(errorMessage(error));
     } finally {
@@ -50,9 +48,9 @@ export function ExportMenu({ targetId, hasReviews }: { targetId: string; hasRevi
     }
   }
 
-  function onSave() {
+  function onSave(typedName: string) {
     if (!ready) return;
-    saveFile(ready.blob, cleanFilename(filename, ready.kind));
+    saveFile(ready.blob, cleanFilename(typedName, ready.kind));
     setReady(null);
   }
 
@@ -84,28 +82,13 @@ export function ExportMenu({ targetId, hasReviews }: { targetId: string; hasRevi
         </DropdownMenuContent>
       </DropdownMenu>
       {ready && (
-        <form
-          className="flex w-full flex-wrap items-center justify-end gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSave();
-          }}
-        >
-          <label htmlFor="export-filename" className="text-sm text-muted-foreground">
-            Save as
-          </label>
-          <Input
-            id="export-filename"
-            value={filename}
-            onChange={(event) => setFilename(event.target.value)}
-            className="w-72"
-            autoFocus
-          />
-          <Button type="submit">Save</Button>
-          <Button type="button" variant="ghost" onClick={() => setReady(null)}>
-            Cancel
-          </Button>
-        </form>
+        // key: a newly fetched file starts from its own suggested name.
+        <SaveAsForm
+          key={`${ready.kind}-${ready.filename}`}
+          suggestedName={ready.filename}
+          onSave={onSave}
+          onCancel={() => setReady(null)}
+        />
       )}
       {failure && (
         <p role="alert" className="w-full text-sm text-destructive">

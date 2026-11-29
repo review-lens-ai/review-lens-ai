@@ -2,6 +2,7 @@
 // The backend builds the file and suggests a name from the analysis; this fetches it, lets
 // the user change the name, and hands it to the browser to save.
 import { apiFetchFile } from "@/lib/api";
+import { safeFilename } from "@/lib/filenames";
 
 // The same two words as ExportKind in the backend (backend/app/services/export.py):
 // the last part of the URL and of the file name.
@@ -33,10 +34,7 @@ export async function fetchExport(
 // The name a user typed, made safe to save: no folder or reserved characters, never empty,
 // and always ending in the right extension so the file opens in the right program.
 export function cleanFilename(typed: string, kind: ExportKind): string {
-  const extension = `.${EXPORT_EXTENSIONS[kind]}`;
-  const name = typed.replace(/[\/:*?"<>|]/g, "-").trim();
-  const base = name.toLowerCase().endsWith(extension) ? name.slice(0, -extension.length) : name;
-  return base.trim() ? `${base.trim()}${extension}` : FALLBACK_FILENAMES[kind];
+  return safeFilename(typed, `.${EXPORT_EXTENSIONS[kind]}`, FALLBACK_FILENAMES[kind]);
 }
 
 export function saveFile(blob: Blob, filename: string) {
