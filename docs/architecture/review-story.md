@@ -78,7 +78,10 @@ finishes.
 - **Fixtures live in `contracts/`**, outside both apps, so they never ship with
   production code and neither side reaches into the other's folder.
 
-## Proposed endpoints (issue 2)
+## Endpoints (issue 2)
+
+In [`backend/app/api/stories.py`](../../backend/app/api/stories.py). The Story tab uses
+the Orval-generated hooks.
 
 | Method and path | Returns |
 |---|---|
@@ -91,6 +94,15 @@ finishes.
 
 Distinct error codes let the Story tab show "not enough reviews yet" or "already
 generating" instead of a generic conflict. Another user's target or story is a `404`.
+
+- **The minimum** is `STORY_MIN_REVIEWS` saved reviews (default 30). Below it the
+  `409 NOT_ENOUGH_REVIEWS` message gives both numbers, e.g. "This analysis has 12
+  reviews; a story needs at least 30." (`details` only holds field issues.)
+- **Stuck jobs.** Storage's `create_job` first fails active jobs that made no progress
+  for 10 minutes (`TIMEOUT`), as `create_run` does for ingestion, so a worker killed
+  by a deploy cannot block a target with `STORY_IN_PROGRESS` for good.
+- **Storage** is the `StoryStore` protocol in `stories.py`, which issue 1's repository
+  implements; `get_story_store` returns it once issue 1 is merged.
 
 ## Story tab states (issue 6)
 
