@@ -97,6 +97,41 @@ describe("StoryFormatMenu", () => {
     expect(file.text).toContain("## Slide 3: Biggest gap 1: Ordering");
   });
 
+  it("switching file format starts again from that format's suggested name", async () => {
+    renderMenu();
+
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Technical report (Markdown)" }));
+    fireEvent.change(await screen.findByLabelText("Save as"), {
+      target: { value: "my typed name" },
+    });
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Slide outline (Markdown)" }));
+
+    const nameBox = await screen.findByLabelText<HTMLInputElement>("Save as");
+    expect(nameBox.value).toBe("Joe's Pizza slide outline.md");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const file = await savedFile();
+    expect(file.name).toBe("Joe's Pizza slide outline.md");
+    expect(file.text).toContain("## Slide 3: Biggest gap 1: Ordering");
+  });
+
+  it("choosing the slides while a name is waiting closes it and saves nothing", async () => {
+    const onShowSlides = vi.fn();
+    renderMenu({ onShowSlides });
+
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Technical report (Markdown)" }));
+    await screen.findByLabelText("Save as");
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /In-app slides/ }));
+
+    expect(onShowSlides).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByLabelText("Save as")).toBeNull());
+    expect(saveFile).not.toHaveBeenCalled();
+  });
+
   it("saves nothing when the user cancels", async () => {
     renderMenu();
 
