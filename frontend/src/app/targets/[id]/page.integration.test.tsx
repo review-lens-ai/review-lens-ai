@@ -1,8 +1,9 @@
 // Integration tests for the target workspace page: the Start ingestion and
 // Try again buttons (#55). The whole page is rendered, and MSW plays the backend.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkippedReason } from "@/lib/generated/api";
-import type { IngestionRun } from "@/lib/ingestion-runs";
+import { type IngestionRun, runDetail } from "@/lib/ingestion-runs";
+import { REVIEWS_PAGE_SIZE } from "@/lib/reviews";
 import {
   act,
   API,
@@ -47,6 +48,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/hooks/use-targets", () => ({
   useTargets: () => ({ refresh: refreshSidebar }),
 }));
+const showToast = vi.fn();
+vi.mock("sonner", () => ({ toast: { success: (message: string) => showToast(message) } }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),
 }));
@@ -964,6 +967,16 @@ describe("reviews list", () => {
     expect(screen.queryByText("Ingested")).toBeNull();
   });
 
+  it("a failed run with no saved reviews shows only the run detail, no stray count", async () => {
+    backendHas(failedRun);
+    backendHoldsReviews(0);
+
+    await openWorkspace("Failed");
+
+    // A count of 0 must not leak into the status line as the text "0".
+    expect(screen.getByText(/^Latest run failed/).textContent).toBe(runDetail(failedRun));
+  });
+
   it("a failed page change keeps the page on screen and says so", async () => {
     backendHas(completedRun);
     backendHoldsReviews(30);
@@ -977,6 +990,134 @@ describe("reviews list", () => {
     expect(screen.getByText("Showing 1–12 of 30")).toBeTruthy();
     expect(screen.getByText("Review number 0")).toBeTruthy();
     await waitFor(() => expect(button("Next").disabled).toBe(false));
+  });
+});
+
+// S3-017, S3-018: the header's export buttons save the files the backend builds.
+describe("exporting", () => {
+  const EXPORT_URL = `${TARGET_URL}/export`;
+  const completedRun = ingestionRun({ target_id: TARGET_ID, status: "COMPLETED" });
+  let savedNames: string[] = [];
+
+  beforeEach(() => {
+    savedNames = [];
+    // jsdom cannot save a file: record the name the browser would have saved it under.
+    URL.createObjectURL = vi.fn(() => "blob:saved-file");
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      savedNames.push(this.download);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function backendHoldsReviews(total: number) {
+    backendHas(completedRun);
+    server.use(
+      http.get(REVIEWS_URL, () =>
+        jsonResponse(
+          reviewPage(total > 0 ? [review({ id: "review-1" })] : [], {
+            total,
+            limit: REVIEWS_PAGE_SIZE,
+            offset: 0,
+          }),
+        ),
+      ),
+    );
+  }
+
+  // The one Export button opens a menu of the two files.
+  async function chooseExport(name: "Reviews (CSV)" | "Analysis (Markdown)") {
+    fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+  }
+
+  function fileResponse(filename: string, type: string) {
+    return new HttpResponse("file body", {
+      headers: {
+        "Content-Type": type,
+        "Content-Disposition": `attachment; filename="${filename}"`,
+      },
+    });
+  }
+
+  it("offers the backend's file name, and saves under it when the user just confirms", async () => {
+    backendHoldsReviews(1);
+    server.use(
+      http.get(`${EXPORT_URL}/reviews`, () => fileResponse("joes-pizza-reviews.csv", "text/csv")),
+    );
+    await openWorkspace("Ingested");
+
+    await chooseExport("Reviews (CSV)");
+
+    const nameBox = await screen.findByLabelText<HTMLInputElement>("Save as");
+    expect(nameBox.value).toBe("joes-pizza-reviews.csv");
+    expect(savedNames).toEqual([]); // nothing is saved until the user confirms
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedNames).toEqual(["joes-pizza-reviews.csv"]));
+  });
+
+  it("lets the user change the name before the file is saved", async () => {
+    backendHoldsReviews(1);
+    server.use(
+      http.get(`${EXPORT_URL}/analysis`, () =>
+        fileResponse("joes-pizza-analysis.md", "text/markdown"),
+      ),
+    );
+    await openWorkspace("Ingested");
+
+    await chooseExport("Analysis (Markdown)");
+    const nameBox = await screen.findByLabelText<HTMLInputElement>("Save as");
+    fireEvent.change(nameBox, { target: { value: "Joe's notes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(savedNames).toEqual(["Joe's notes.md"]));
+  });
+
+  it("saves nothing when the user cancels", async () => {
+    backendHoldsReviews(1);
+    server.use(
+      http.get(`${EXPORT_URL}/reviews`, () => fileResponse("joes-pizza-reviews.csv", "text/csv")),
+    );
+    await openWorkspace("Ingested");
+
+    await chooseExport("Reviews (CSV)");
+    await screen.findByLabelText("Save as");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByLabelText("Save as")).toBeNull();
+    expect(savedNames).toEqual([]);
+  });
+
+  it("has no CSV to save for a target without reviews, but still offers the analysis", async () => {
+    backendHoldsReviews(0);
+    await openWorkspace("Ingested");
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+
+    const csv = await screen.findByRole("menuitem", { name: "Reviews (CSV)" });
+    const markdown = screen.getByRole("menuitem", { name: "Analysis (Markdown)" });
+    expect(csv.getAttribute("aria-disabled")).toBe("true");
+    expect(markdown.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("says so when the export fails, and saves nothing", async () => {
+    backendHoldsReviews(1);
+    server.use(
+      http.get(`${EXPORT_URL}/reviews`, () =>
+        apiErrorResponse(404, "NOT_FOUND", "Target not found."),
+      ),
+    );
+    await openWorkspace("Ingested");
+
+    await chooseExport("Reviews (CSV)");
+
+    expect(await screen.findByText("Target not found.")).toBeTruthy();
+    expect(savedNames).toEqual([]);
   });
 });
 
@@ -1021,5 +1162,150 @@ describe("switching to another target", () => {
     await screen.findByText("Customer service was great");
     expect(screen.queryByText("The battery life is short")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Joe's Pizza" })).toBeNull();
+  });
+});
+
+// S3-004: a returning user reopens a saved target. Everything comes from the backend
+// (each render gets a fresh query client), so nothing depends on an earlier visit.
+describe("reopening a saved target", () => {
+  it("restores its name, source, ingestion state, reviews and summary", async () => {
+    backendHas(ingestionRun({ target_id: TARGET_ID, status: "COMPLETED" }));
+    server.use(
+      http.get(REVIEWS_URL, () => jsonResponse(reviewPage([review()], { total: 1 }))),
+      http.get(`${TARGET_URL}/summary`, () =>
+        jsonResponse({
+          review_count: 1,
+          average_rating: 5,
+          rating_counts: [0, 0, 0, 0, 1].map((count, i) => ({ rating: i + 1, count })),
+        }),
+      ),
+    );
+
+    await openWorkspace("Ingested");
+
+    // Name and source.
+    expect(screen.getByRole("link", { name: /google\.com\/maps/ }).getAttribute("href")).toBe(
+      target().source_url,
+    );
+    // Saved reviews (the Reviews tab opens first for an ingested target).
+    await screen.findByText("Great slice, friendly staff.");
+    // Ingestion summary.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Ingestion" }));
+    const card = await screen.findByRole("region", { name: /Review summary for Joe's Pizza/ });
+    expect(await within(card).findByText("1 review")).toBeTruthy();
+  });
+});
+
+// S3-005: deleting the target, after the user confirms.
+describe("deleting the target", () => {
+  const completedRun = ingestionRun({ target_id: TARGET_ID, status: "COMPLETED" });
+
+  beforeEach(() => {
+    router.replace.mockClear();
+    refreshSidebar.mockClear();
+    showToast.mockClear();
+  });
+
+  // Opens the workspace for a target with 42 saved reviews and opens the delete dialog.
+  async function openDeleteDialog() {
+    backendHas(completedRun);
+    server.use(http.get(REVIEWS_URL, () => jsonResponse(reviewPage([review()], { total: 42 }))));
+    await openWorkspace("Ingested");
+    await screen.findByText("Great slice, friendly staff.");
+    fireEvent.click(screen.getByRole("button", { name: "Delete Analysis" }));
+    return screen.findByRole("alertdialog");
+  }
+
+  function deleteReturns(respond: () => Response | Promise<Response>) {
+    const remove = vi.fn(respond);
+    server.use(http.delete(TARGET_URL, remove));
+    return remove;
+  }
+
+  it("the dialog names the target and lists what will be removed", async () => {
+    const dialog = await openDeleteDialog();
+
+    within(dialog).getByRole("heading", { name: "Delete Joe's Pizza?" });
+    within(dialog).getByText(/Permanently delete this analysis and its saved data/);
+    const removed = within(dialog)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(removed).toEqual([
+      "Analysis: Joe's Pizza",
+      "Saved source URL",
+      "All 42 persisted reviews",
+      "Q&A history",
+      "Ingestion summary",
+    ]);
+  });
+
+  it("the close button closes the dialog and deletes nothing", async () => {
+    const remove = deleteReturns(() => new HttpResponse(null, { status: 204 }));
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("confirming deletes it, reloads the sidebar and goes to the target list", async () => {
+    const remove = deleteReturns(() => new HttpResponse(null, { status: 204 }));
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete Analysis" }));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/targets"));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(refreshSidebar).toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith("Analysis deleted.");
+  });
+
+  it("still leaves the deleted page when reloading the sidebar fails", async () => {
+    deleteReturns(() => new HttpResponse(null, { status: 204 }));
+    refreshSidebar.mockRejectedValueOnce(new Error("offline"));
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete Analysis" }));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/targets"));
+    expect(showToast).toHaveBeenCalledWith("Analysis deleted.");
+  });
+
+  it("cancel closes the dialog and deletes nothing", async () => {
+    const remove = deleteReturns(() => new HttpResponse(null, { status: 204 }));
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(remove).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    screen.getByRole("heading", { name: "Joe's Pizza" });
+  });
+
+  it("a failed delete keeps the dialog open with the reason, and the target stays", async () => {
+    deleteReturns(() => apiErrorResponse(500, "INTERNAL", "Something went wrong on our side."));
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete Analysis" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Something went wrong on our side.",
+    );
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    screen.getByText("Great slice, friendly staff.");
+  });
+
+  it("a target that is already gone counts as deleted", async () => {
+    deleteReturns(() => apiErrorResponse(404, "NOT_FOUND", "Target not found."));
+    const dialog = await openDeleteDialog();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete Analysis" }));
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/targets"));
+    expect(refreshSidebar).toHaveBeenCalled();
   });
 });

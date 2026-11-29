@@ -78,6 +78,35 @@ model ──submit_answer(status, answer, cited, refusal_reason, suggestions)─
 - **Plain text for the user.** The prompt asks for two to four plain sentences, without Markdown or review labels (labels go only in `cited`; the UI shows the cited reviews under the answer). `tidy_answer` backs it up: it removes bracketed label lists like "(R4, R16)" and `**` markers from the model's text.
 - **Counts come from the database**, never from the model: the facts and `context` use the summary and the tools' SQL (techspecs 7.3). `context.reviews_considered` is how many reviews the model was shown.
 
+## Supporting evidence (S3-013)
+
+A grounded answer shows the reviews that support it, under **Evidence** in the Q&A panel. Rules S3-BR-020 to S3-BR-022: the evidence comes from the active target's stored reviews only, and nothing in it is made up.
+
+**How the reviews are selected.** The model picks them. It reads reviews through the tools (`search_reviews`, `get_reviews`), and every review a tool shows it gets a label for this question, R1, R2, … (`LabelBook`, `tools/labels.py`). When it finishes, `submit_answer.cited` lists the labels its answer relies on. Usually that is a few representative reviews; the prompt asks for at least one when it answers.
+
+**How they are tied to the active target.** Three checks, all in code:
+
+1. Only labels count. A label no tool handed out in this question, or anything else (such as another review's id), maps to no review and is dropped.
+2. The labelled reviews are read again with `ReviewSearchRepository.get_many`, whose query is `where target_id = <active target> and id = any(...)`. The repository is made by `for_owner`, which checks the owner first.
+3. `require_in_scope` stops the whole answer if a row from another target ever comes back.
+
+**How the review's identity is kept.** A label points to the stored review's `id`. The evidence the user sees is that row as stored (`id`, `rating`, `review_text`, `reviewed_at`), never text from the model, so a misquote in the answer cannot change it. "Open in Reviews" uses the same `id` to open the review in the Reviews tab. No reviewer details exist to show: names, profiles and photos are never stored.
+
+**Limits.** Duplicates are removed, the order follows `cited`, and at most `MAX_CITATIONS` (10) are kept, so the list stays readable. An answer with no valid evidence is shown as "not enough evidence", and refusals never carry evidence. ReviewLens shows no confidence score (S3-BR-025).
+
+**Tests.** `tests/db/test_supporting_evidence.py` runs these rules through `POST /questions` on real Postgres: each piece of evidence is a stored review of the active target with its stored text, rating and date; the citation order is kept; only review fields are returned; a misquote does not change the evidence; unknown labels are dropped; a review of the user's other target or of another user is never evidence; an uncited answer and a refusal carry none; and at most 10 are shown. The unit tests for the same rules are in `tests/unit/qa/test_answer.py`.
+
+## Matching reviews (S3-014)
+
+Evidence is the few reviews an answer **cites**. The matching reviews are the larger set it **read**: every review the tools showed the model for that question. An answer that says "Based on 37 of 739 reviews" offers **View 37 matching reviews**, which opens them in a side panel labelled as that set, not the complete dataset (the Reviews tab lists every saved review).
+
+- **Selected by** the tool loop, not by extra ranking: they are the reviews in `shown_review_ids`, in the order the model first saw them (label order, `LabelBook.review_ids`). `build_answer` returns them as `matching_review_ids`, for `ANSWERED` replies only; refusals list none.
+- **Tied to the active target** because a tool result with any other target's review stops the question (`ToolScopeError`), so nothing else reaches `shown_review_ids`. When the panel opens, the reviews are loaded through `GET /targets/{id}/reviews?ids=...`, which checks the owner first and keeps `target_id = <active target>` as its first condition, so an id of another target or user matches nothing.
+- **Ids only.** The answer carries ids (at most 100 per request), not review text, so a saved answer in the Q&A history keeps stable references (S3-006), and the panel shows each review as it is stored. Answers saved before this field existed load with an empty list and show no button.
+- **No button** when the answer read the whole dataset (`is_subset` false): the matching set would be the Reviews tab itself.
+
+**Tests.** `tests/unit/qa/test_answer.py` (the set, its order, none for refusals, older saved answers still load), `tests/db/test_questions_endpoint.py` (the ids are stored reviews of the active target; an unread review is not listed), `tests/db/test_review_filters.py` (`?ids=` returns only this target's reviews, combines with the filters, pages, and rejects more than 100), and `frontend/src/app/targets/[id]/review-qa.integration.test.tsx` (the button, the panel, paging, loading only when opened, no button without a subset).
+
 ## Context and its limits (S2-010)
 
 - **Tools mode (default).** The model starts with about 1,500 tokens: the scope prompt, the facts (count, average, stars, dates) and the tool menu. Review text arrives only in tool results: `search_reviews` returns up to 10 excerpts of 300 characters, `get_reviews` up to 10 full texts of 2,000 characters. So a question sends at most a few dozen reviews, whatever the target's size, and counts cover every review because SQL computes them.

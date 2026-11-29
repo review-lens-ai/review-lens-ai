@@ -4,6 +4,7 @@
       "status":         "ANSWERED | INSUFFICIENT_EVIDENCE | OUT_OF_SCOPE | NO_REVIEWS",
       "answer":         "text for the user",
       "evidence":       [{"id", "rating", "review_text", "reviewed_at"}, ...],
+      "matching_review_ids": ["review id", ...],
       "steps":          [{"tool", "summary"}, ...],
       "refusal_reason": "GENERAL_KNOWLEDGE | OTHER_ENTITY | OTHER_LOCATION |
                          OTHER_PLATFORM | NO_EVIDENCE" or null,
@@ -14,6 +15,12 @@
 
 - evidence is the cited reviews, read back from the database, never model text, so
   every quoted review really exists in the active dataset (S2-BR-010).
+- matching_review_ids (S3-014) is the larger set behind a grounded answer: every
+  review the tools showed the model for this question, in the order it first saw
+  them (the cited ones among them). Ids only, so a saved answer keeps stable
+  references instead of copies of review text (S3-006); the UI loads the reviews
+  through the owner-checked reviews endpoint. Empty unless ANSWERED, and in answers
+  saved before it existed.
 - steps are the tools the model ran, for the UI.
 - refusal_reason says why ReviewLens declined, so the UI can explain it
   (S2-BR-021); null when answered or when the target has no reviews.
@@ -82,7 +89,30 @@ class AnswerResponse(BaseModel):
     status: AnswerStatus
     answer: str
     evidence: list[EvidenceReview]
+    # S3-014: see the module docstring. Defaults to empty, so answers saved before
+    # this field existed still load.
+    matching_review_ids: list[UUID] = Field(default_factory=list)
     context: AnswerContext
     steps: list[ToolStep] = Field(default_factory=list)
     refusal_reason: RefusalReason | None = None
     suggestions: list[str] = Field(default_factory=list)
+
+
+class QuestionResponse(BaseModel):
+    """S3-006: one saved question and the response the user saw, evidence read
+    back from the target's reviews (QuestionRepository.list_for_target)."""
+
+    id: UUID
+    question: str
+    created_at: datetime
+    response: AnswerResponse
+
+
+class QuestionList(BaseModel):
+    """One page of a target's Q&A history, oldest first. offset counts back from
+    the newest question, so offset 0 is the latest `limit` questions."""
+
+    items: list[QuestionResponse]
+    total: int  # every saved question of the target, not just this page
+    limit: int
+    offset: int

@@ -93,9 +93,12 @@ A place a user wants analysed.
 | `source_url` | text | The Maps link the user pasted. Required |
 | `source_place_id` | text | null. The provider's id for the place, filled in at the first run |
 | `source_metadata` | jsonb | null. Must be an object |
+| `is_copy` | boolean | default false. True for an analysis made with Save As (S3-003) |
 | `created_at`, `updated_at` | timestamptz | `updated_at` is set by a trigger |
 
-Rule: one user cannot have the same place twice. `(owner_id, platform, source_place_id)` is unique once the place id is known.
+Rule: one user cannot add the same place twice. `(owner_id, platform, source_place_id)` is unique once the place id is known, except for Save As copies (`is_copy`), which share their original's place id.
+
+Save As (S3-003, `POST /api/v1/targets/{id}/copy`, `repositories/target_copies.py`) makes a new target with the original's place, its finished runs, their reviews (with embeddings) and their skipped records, all as new rows in one transaction. Q&A history is not copied: the copy starts with no questions. Queued or running runs are not copied either. After that the two are separate: renaming, refreshing or deleting one never changes the other.
 
 ### `ingestion_runs`
 
@@ -265,6 +268,7 @@ The session transcripts live at the repository root in `ai-transcripts/` (added 
 | [019-ingestion-pipeline.md](019-ingestion-pipeline.md) | How a run moves from QUEUED to a result (still marked Draft) |
 | [review-ingestion.md](review-ingestion.md) | Why SerpApi, the worker's steps and rules, and the adapter that fetches Google Maps reviews |
 | [qa-harness.md](qa-harness.md) | How a question reaches the model, the answer contract, and the deterministic test harness (S2-003) |
+| [target-deletion.md](target-deletion.md) | Why deleting a target cascades to its runs, reviews and Q&A, and how the app confirms it (S3-005) |
 | [deployment.md](deployment.md) | Where the app is deployed, its settings, and what a deploy does not do |
 
 ## 8. Keeping this current
