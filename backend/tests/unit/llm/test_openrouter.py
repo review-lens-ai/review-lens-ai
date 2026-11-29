@@ -50,6 +50,24 @@ def test_it_talks_to_openrouter_with_the_configured_model():
     assert chat.openai_api_key.get_secret_value() == "sk-test-0123456789"
 
 
+def test_the_review_story_worker_uses_its_own_model_and_timeout():
+    from app.worker import _story_model
+
+    chat = _story_model(
+        settings(story_model="provider/story-model", story_timeout_seconds=60)
+    )._chat
+
+    assert (chat.model_name, chat.request_timeout) == ("provider/story-model", 60)
+
+
+def test_without_a_story_model_the_worker_uses_the_qa_model():
+    from app.worker import _story_model
+
+    chat = _story_model(settings(story_model=None, story_timeout_seconds=60))._chat
+
+    assert chat.model_name == "provider/model-name"
+
+
 def test_bind_tools_sends_the_specs_and_tool_choice_in_openai_form():
     bound = make_chat_model(settings()).bind_tools([SPEC], tool_choice="count_reviews")
     kwargs = bound._runnable.kwargs
