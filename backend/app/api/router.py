@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from app.api import ingestion_runs, me, questions, targets
+from app.api import ingestion_runs, me, questions, stories, targets
 from app.auth import get_current_user
 from app.core.errors import error_responses
 
@@ -15,3 +15,4 @@ api_router.include_router(me.router)
 api_router.include_router(targets.router)
 api_router.include_router(ingestion_runs.router)
 api_router.include_router(questions.router)
+api_router.include_router(stories.router)
