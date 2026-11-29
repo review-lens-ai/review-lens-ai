@@ -1,0 +1,29 @@
+{
+  "queued": {
+    "id": "5e0f57a1-0000-4000-8000-000000000002",
+    "target_id": "5e0f7a12-0000-4000-8000-000000000001",
+    "status": "QUEUED",
+    "queued_at": "2026-11-28T10:00:00Z",
+    "started_at": null,
+    "finished_at": null,
+    "error_code": null
+  },
+  "running": {
+    "id": "5e0f57a1-0000-4000-8000-000000000002",
+    "target_id": "5e0f7a12-0000-4000-8000-000000000001",
+    "status": "RUNNING",
+    "queued_at": "2026-11-28T10:00:00Z",
+    "started_at": "2026-11-28T10:00:03Z",
+    "finished_at": null,
+    "error_code": null
+  },
+  "failed": {
+    "id": "5e0f57a1-0000-4000-8000-000000000002",
+    "target_id": "5e0f7a12-0000-4000-8000-000000000001",
+    "status": "FAILED",
+    "queued_at": "2026-11-28T10:00:00Z",
+    "started_at": "2026-11-28T10:00:03Z",
+    "finished_at": "2026-11-28T10:00:41Z",
+    "error_code": "INVALID_MODEL_REPLY"
+  }
+}
