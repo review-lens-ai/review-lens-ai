@@ -81,8 +81,11 @@ class _Counts(BaseModel):
     """How many reviews mention something, and how they rated it."""
 
     # extra="forbid": a misspelled field in saved content fails loudly instead of
-    # being dropped.
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # being dropped. serialization_defaults_required: a field with a default is
+    # always in a response, so the generated frontend types make it required.
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, json_schema_serialization_defaults_required=True
+    )
 
     mentions: int = Field(ge=0)
     low_rated_mentions: int = Field(ge=0)  # 1 to 2 stars
@@ -121,7 +124,9 @@ class Phase(_Counts):
 
 
 class StoryContent(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, json_schema_serialization_defaults_required=True
+    )
 
     # Bumped when the shape changes, so old saved stories can still be read.
     schema_version: Literal[1] = 1
@@ -176,6 +181,8 @@ class ReviewStoryResponse(ReviewStoryJob):
     """A finished story. Only a COMPLETED job has content."""
 
     status: Literal["COMPLETED"]
+    finished_at: datetime  # a finished story always has one
+    error_code: None  # and never an error
     content: StoryContent
     # The cited reviews that still exist in the target's dataset, read from the
     # reviews table. Look a Finding's review_ids up here; skip ids that are missing.
