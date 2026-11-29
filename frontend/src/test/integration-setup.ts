@@ -11,6 +11,33 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 };
 
+// Nor matchMedia or IntersectionObserver. The slide carousel (Embla) calls both as it starts,
+// and motion asks matchMedia whether the user prefers reduced motion. Here no media query
+// matches, and nothing is ever "in view"; the tests read the current slide from the carousel.
+globalThis.matchMedia ??= (query: string) =>
+  ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  }) as MediaQueryList;
+
+globalThis.IntersectionObserver ??= class {
+  readonly root = null;
+  readonly rootMargin = "";
+  readonly thresholds = [];
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() {
+    return [];
+  }
+};
+
 // Requests the page made that no handler answered.
 const unansweredRequests: string[] = [];
 

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { STORY } from "@/test/factories";
-import { formatCounts, formatRating, quotesFor, storySlides } from "./story";
+import {
+  formatCounts,
+  formatRating,
+  formatStars,
+  lowRatedPercent,
+  quotesFor,
+  storySlides,
+} from "./story";
 
 // STORY is the contract's example story, typed as the generated ReviewStory, so the
 // typecheck fails if the fixture and the API stop agreeing.
@@ -68,12 +75,36 @@ describe("number formats", () => {
     expect(formatRating(null)).toBe("no ratings");
   });
 
+  it("shows one review's rating as whole stars", () => {
+    expect(formatStars(1)).toBe("1 star");
+    expect(formatStars(4)).toBe("4 stars");
+  });
+
   it("puts the three counts together", () => {
     expect(formatCounts({ mentions: 9, low_rated_mentions: 5, average_rating: 2.56 })).toBe(
       "9 mentions, 5 low-rated, 2.6 stars",
     );
     expect(formatCounts({ mentions: 1, low_rated_mentions: 0, average_rating: 4 })).toBe(
       "1 mention, 0 low-rated, 4.0 stars",
+    );
+  });
+});
+
+describe("lowRatedPercent", () => {
+  it("rounds the low-rated share of mentions to a whole percent", () => {
+    const ordering = story.content.phases[0]; // 5 of 9 low-rated
+
+    expect(lowRatedPercent(ordering)).toBe(56);
+  });
+
+  it("is 0 or 100 at the ends", () => {
+    expect(lowRatedPercent({ mentions: 4, low_rated_mentions: 0, average_rating: 5 })).toBe(0);
+    expect(lowRatedPercent({ mentions: 4, low_rated_mentions: 4, average_rating: 1 })).toBe(100);
+  });
+
+  it("has no share when nothing mentions it", () => {
+    expect(lowRatedPercent({ mentions: 0, low_rated_mentions: 0, average_rating: null })).toBe(
+      null,
     );
   });
 });
