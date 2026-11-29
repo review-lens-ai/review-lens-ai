@@ -14,6 +14,7 @@ import { ApiError, errorMessage, isUnauthorized } from "@/lib/api";
 import { getGetTargetQueryKey, useRenameTarget } from "@/lib/generated/api";
 import { useTargets } from "@/lib/hooks/use-targets";
 import type { Target } from "@/lib/targets";
+import { SaveAsButton } from "./save-as-dialog";
 
 // Why the last save failed. A 422 names the field; anything else is one message.
 // A 401 redirects to sign in (QueryProvider), so it shows nothing here.
@@ -88,6 +89,7 @@ export function TargetNameEditor({ target }: { target: Target }) {
         >
           <PencilIcon aria-hidden="true" />
         </Button>
+        <SaveAsButton target={target} />
       </div>
     );
   }

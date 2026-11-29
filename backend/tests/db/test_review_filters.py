@@ -10,9 +10,11 @@ Skipped without TEST_DATABASE_URL.
 """
 
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 
+from app.api.targets import MAX_REVIEW_IDS
 from app.db import get_connection
 from app.main import app
 from app.repositories.reviews import ReviewRepository
@@ -238,3 +240,73 @@ def test_an_impossible_filter_is_a_422_naming_the_field(api, world, query, field
 
     assert r.status_code == 422
     assert [d["field"] for d in r.json()["error"]["details"]] == [field]
+
+
+# --- S3-014: loading the reviews behind one answer by their ids ---
+
+
+def _ids_of(conn, target_id: str, texts: list[str]) -> list[str]:
+    return [
+        conn.execute(
+            "select id::text from public.reviews where target_id = %s "
+            "and review_text = %s",
+            (target_id, text),
+        ).fetchone()["id"]
+        for text in texts
+    ]
+
+
+def _ids_query(ids: list[str]) -> str:
+    return "".join(f"&ids={review_id}" for review_id in ids)
+
+
+def test_ids_keep_only_those_reviews(api, world, conn):
+    wanted = _ids_of(conn, world["target"], ["one star", "four stars"])
+
+    r = _get(api, world, _ids_query(wanted))
+
+    assert _texts(r) == {"one star", "four stars"}
+    assert r.json()["total"] == 2
+
+
+def test_ids_of_another_target_or_user_never_come_back(api, world, conn):
+    mine = _ids_of(conn, world["target"], ["one star"])
+    second = _ids_of(conn, world["second"], ["second one star"])
+    theirs = _ids_of(conn, world["theirs"], ["user B one star"])
+
+    r = _get(api, world, _ids_query(mine + second + theirs))
+
+    assert _texts(r) == {"one star"}
+    assert r.json()["total"] == 1
+
+
+def test_ids_combine_with_the_other_filters(api, world, conn):
+    wanted = _ids_of(conn, world["target"], ["one star", "four stars", "five stars"])
+
+    r = _get(api, world, f"{_ids_query(wanted)}&min_rating=4")
+
+    assert _texts(r) == {"four stars", "five stars"}
+
+
+def test_ids_are_paged_like_any_list(api, world, conn):
+    wanted = _ids_of(conn, world["target"], ["one star", "four stars", "five stars"])
+
+    pages = [
+        _get(api, world, f"{_ids_query(wanted)}&offset={n}", limit=1) for n in range(3)
+    ]
+
+    assert [p.json()["total"] for p in pages] == [3, 3, 3]
+    assert set().union(*(_texts(p) for p in pages)) == {
+        "one star",
+        "four stars",
+        "five stars",
+    }
+
+
+def test_too_many_ids_is_a_422(api, world):
+    too_many = [str(uuid4()) for _ in range(MAX_REVIEW_IDS + 1)]
+
+    r = _get(api, world, _ids_query(too_many))
+
+    assert r.status_code == 422
+    assert [d["field"] for d in r.json()["error"]["details"]] == ["ids"]

@@ -135,6 +135,9 @@ function TargetWorkspace({
     latestRun: latest.loaded ? run : undefined,
     focusReviewId,
   });
+  // Every review saved for the target (whatever the filters), or null while they load.
+  // A never-ingested target has none to wait for.
+  const savedReviews = everIngested && reviews.reviews === null ? null : reviews.datasetTotal;
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(null);
   // S2-009: a question came back NOT_FOUND, so the target is gone or not this user's.
   const [qaNotFound, setQaNotFound] = useState(false);
@@ -214,8 +217,7 @@ function TargetWorkspace({
       <TargetContextHeader
         target={target}
         run={run}
-        reviewsKept={reviews.datasetTotal}
-        reviewTotal={everIngested && reviews.reviews === null ? null : reviews.datasetTotal}
+        reviewTotal={savedReviews}
         ingest={ingest}
         qa={qa}
       />
@@ -224,7 +226,7 @@ function TargetWorkspace({
         <RunFailedBanner
           run={run}
           reasons={skippedReasons}
-          reviewsKept={reviews.datasetTotal}
+          reviewsKept={savedReviews ?? 0}
           ingest={ingest}
         />
       )}
@@ -232,11 +234,7 @@ function TargetWorkspace({
         <Alert className="border-success/30 bg-success/10">
           <CircleCheckIcon aria-hidden="true" className="text-success" />
           <AlertTitle className="flex items-center justify-between gap-2 font-normal">
-            {completedMessage(
-              run,
-              platformLabel(target.platform),
-              reviews.reviews === null ? null : reviews.datasetTotal,
-            )}
+            {completedMessage(run, platformLabel(target.platform), savedReviews)}
             <button
               type="button"
               aria-label="Dismiss"
@@ -253,11 +251,7 @@ function TargetWorkspace({
         <Alert className="border-warning/30 bg-warning/10">
           <TriangleAlertIcon aria-hidden="true" className="text-warning" />
           <AlertTitle className="flex items-center justify-between gap-2 font-normal">
-            {partialMessage(
-              run,
-              platformLabel(target.platform),
-              reviews.reviews === null ? null : reviews.datasetTotal,
-            )}
+            {partialMessage(run, platformLabel(target.platform), savedReviews)}
             <button
               type="button"
               aria-label="Dismiss"
@@ -301,7 +295,7 @@ function TargetWorkspace({
           <ReviewQaPanel
             target={target}
             open={qaOpen}
-            reviewTotal={everIngested && reviews.reviews === null ? null : reviews.datasetTotal}
+            reviewTotal={savedReviews}
             onNotFound={() => setQaNotFound(true)}
             onClose={closeQa}
           />
@@ -333,7 +327,7 @@ function TargetWorkspace({
               <ReviewsPanel
                 everIngested={everIngested}
                 reviews={reviews.reviews}
-                total={reviews.total}
+                matchingTotal={reviews.matchingTotal}
                 datasetTotal={reviews.datasetTotal}
                 filters={reviews.filters}
                 onApplyFilters={reviews.applyFilters}
@@ -379,14 +373,12 @@ function useActiveTargetTitle(targetName: string | undefined) {
 function TargetContextHeader({
   target,
   run,
-  reviewsKept,
   reviewTotal,
   ingest,
   qa,
 }: {
   target: Target;
   run: IngestionRun | null;
-  reviewsKept: number;
   // Saved reviews, or null while they load (the delete dialog then leaves the count out).
   reviewTotal: number | null;
   ingest: IngestAction;
@@ -434,7 +426,7 @@ function TargetContextHeader({
             Ask about reviews
           </Button>
           <IngestButton ingest={ingest} />
-          <ExportMenu targetId={target.id} hasReviews={reviewsKept > 0} />
+          <ExportMenu targetId={target.id} hasReviews={(reviewTotal ?? 0) > 0} />
           <DeleteTargetButton target={target} reviewTotal={reviewTotal} />
         </div>
       </div>
@@ -448,8 +440,8 @@ function TargetContextHeader({
         <span>
           {runDetail(run)}
           {run?.status === "FAILED" &&
-            reviewsKept > 0 &&
-            ` · Showing ${reviewCount(reviewsKept)} from earlier runs`}
+            !!reviewTotal &&
+            ` · Showing ${reviewCount(reviewTotal)} from earlier runs`}
         </span>
       </div>
 
@@ -709,7 +701,7 @@ function IngestionPanel({
 function ReviewsPanel({
   everIngested,
   reviews,
-  total,
+  matchingTotal,
   datasetTotal,
   filters,
   onApplyFilters,
@@ -723,7 +715,7 @@ function ReviewsPanel({
   everIngested: boolean;
   reviews: Review[] | null;
   // The reviews matching the filters (all when none), and every saved review.
-  total: number;
+  matchingTotal: number;
   datasetTotal: number;
   filters: ReviewFilterChoice;
   onApplyFilters: (filters: ReviewFilterChoice) => Promise<boolean>;
@@ -772,10 +764,10 @@ function ReviewsPanel({
   const first = page * REVIEWS_PAGE_SIZE + 1;
   const last = page * REVIEWS_PAGE_SIZE + reviews.length;
   const hasPrevious = page > 0;
-  const hasNext = last < total;
+  const hasNext = last < matchingTotal;
   const filterBar = <ReviewFilters applied={filters} onApply={onApplyFilters} busy={pageLoading} />;
 
-  if (filtered && total === 0) {
+  if (filtered && matchingTotal === 0) {
     return (
       <section className="flex flex-col gap-4">
         <h2 className="text-xl font-semibold">Reviews</h2>
@@ -815,8 +807,8 @@ function ReviewsPanel({
         </div>
         <p className="text-sm text-muted-foreground">
           {filtered
-            ? `Showing ${first}–${last} of ${total} matching (${datasetTotal} in all)`
-            : `Showing ${first}–${last} of ${total}`}
+            ? `Showing ${first}–${last} of ${matchingTotal} matching (${datasetTotal} in all)`
+            : `Showing ${first}–${last} of ${matchingTotal}`}
         </p>
       </div>
       {filterBar}
