@@ -51,6 +51,7 @@ Use these terms everywhere. No synonyms.
 | Normalized review | `Review` | `reviews` |
 | Skipped record | `IngestionRejection` | `ingestion_rejections` |
 | Saved question and its response | `Question` | `questions` |
+| Generated slide story of a target's reviews | `ReviewStory` | `review_stories` |
 
 ### Code
 
