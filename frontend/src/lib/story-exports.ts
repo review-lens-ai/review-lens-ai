@@ -62,11 +62,11 @@ function outline(story: ReviewStory, targetName: string): string[] {
   storySlides(story.content).forEach((slide, index) => {
     lines.push("", `## Slide ${index + 1}: ${slideTitle(slide)}`);
     if (slide.kind === "intro") {
-      lines.push(`- ${inline(slide.summary)}`, `- ${overall(slide)}`);
+      lines.push(`- ${paragraph(slide.summary)}`, `- ${overall(slide)}`);
     } else if (slide.kind === "keep-doing") {
       for (const finding of slide.findings) lines.push(...outlineFinding(story, finding));
     } else {
-      lines.push(`- ${inline(slide.phase.narration)}`, `- ${formatCounts(slide.phase)}`);
+      lines.push(`- ${paragraph(slide.phase.narration)}`, `- ${formatCounts(slide.phase)}`);
       for (const finding of slide.phase.pain_points) lines.push(...outlineFinding(story, finding));
     }
   });
@@ -75,7 +75,7 @@ function outline(story: ReviewStory, targetName: string): string[] {
 
 function outlineFinding(story: ReviewStory, finding: StoryFinding): string[] {
   const quote = quotesFor(story, finding)[0];
-  const lines = [`- **${inline(finding.label)}**: ${formatCounts(finding)}`];
+  const lines = [`- **${strong(finding.label)}**: ${formatCounts(finding)}`];
   if (quote) lines.push(`  - "${inline(quote.review_text)}" (${stars(quote)})`);
   return lines;
 }
@@ -85,7 +85,7 @@ function report(story: ReviewStory, targetName: string): string[] {
   const lines = [`# ${inline(targetName)}: Review Story`, "", generated(story)];
   for (const slide of storySlides(story.content)) {
     if (slide.kind === "intro") {
-      lines.push("", "## Summary", "", `**${inline(slide.headline)}**`, "");
+      lines.push("", "## Summary", "", `**${strong(slide.headline)}**`, "");
       lines.push(paragraph(slide.summary), "", overall(slide));
     } else if (slide.kind === "keep-doing") {
       lines.push("", "## Keep doing", "", ...findingTable(slide.findings));
@@ -97,7 +97,7 @@ function report(story: ReviewStory, targetName: string): string[] {
         `- Journey step: ${phase.position}`,
         `- Gap rank: ${rank} of ${story.content.phases.length}`,
         `- ${formatCounts(phase)}`,
-        `- Keywords searched: ${phase.keywords.map((k) => `\`${inline(k)}\``).join(", ")}`,
+        `- Keywords searched: ${phase.keywords.map(code).join(", ")}`,
       );
       if (phase.pain_points.length > 0) {
         lines.push("", ...findingTable(phase.pain_points));
@@ -134,7 +134,7 @@ function findingTable(findings: StoryFinding[]): string[] {
 function reportFinding(story: ReviewStory, finding: StoryFinding): string[] {
   const lines = ["", `### ${inline(finding.label)}`, "", paragraph(finding.description)];
   for (const quote of quotesFor(story, finding)) {
-    lines.push("", `> ${inline(quote.review_text)}`, ">", `> ${stars(quote)}${date(quote)}`);
+    lines.push("", `> ${paragraph(quote.review_text)}`, ">", `> ${stars(quote)}${date(quote)}`);
   }
   return lines;
 }
@@ -168,10 +168,26 @@ function inline(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-// Text that starts a line of its own: also escape a leading "#", ">", list marker or
-// number, so it stays a plain paragraph.
+// Text that starts a line, or follows a "- " or "> ": also escape a leading "#", ">" or
+// list marker, so it stays plain text. A number is only a list marker when a space
+// follows its "." or ")" ("1. Slow", not "3.7 stars"), and it is escaped at the "." or
+// ")", since a backslash before a digit is not an escape and would show.
 function paragraph(text: string): string {
-  return inline(text).replace(/^([#>*+-]|\d+[.)])/, "\\$1");
+  return inline(text)
+    .replace(/^([#>*+-])/, "\\$1")
+    .replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
+}
+
+// Text inside **bold**: a "*" of its own would end the bold early.
+function strong(text: string): string {
+  return inline(text).replace(/\*/g, "\\*");
+}
+
+// A keyword as code. A backtick inside would end a single-backtick span, so such a
+// keyword gets a double-backtick one.
+function code(text: string): string {
+  const value = inline(text);
+  return value.includes("`") ? `\`\` ${value} \`\`` : `\`${value}\``;
 }
 
 function cell(text: string): string {

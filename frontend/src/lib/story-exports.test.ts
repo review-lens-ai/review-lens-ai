@@ -71,8 +71,30 @@ describe.each(FILE_FORMATS)("the %s", (format) => {
     content.phases[0].pain_points[0].label = "Wrong | orders";
     const broken = storyMarkdown({ ...story, content }, TARGET, format);
 
-    expect(broken).not.toMatch(/^# Not a heading/m);
+    expect(broken).not.toMatch(/^(- |> )?# Not a heading/m);
     expect(broken).not.toContain("\nand a second line");
+  });
+
+  it("escapes text that starts a bullet or quote, without a visible backslash", () => {
+    const content = structuredClone(story.content);
+    content.summary = "1. Ordering is slow";
+    content.phases[0].narration = "3.7 stars overall, but the wait is long.";
+    content.phases[0].pain_points[0].label = "Orders **always** wrong";
+    content.headline = "Great **pizza**";
+    content.phases[0].keywords = ["wrong `order`"];
+    const quotes = story.quotes.map((q) => ({ ...q, review_text: `# WORST ${q.review_text}` }));
+    const escaped = storyMarkdown({ ...story, content, quotes }, TARGET, format);
+
+    // A number with "." is escaped at the ".", so nothing shows; a bare one is left alone.
+    expect(escaped).toContain("1\\. Ordering is slow");
+    expect(escaped).toContain("3.7 stars overall");
+    expect(escaped).not.toContain("\\3");
+    expect(escaped).not.toMatch(/^(- |> )?# WORST/m);
+    if (format === "outline") expect(escaped).toContain("**Orders \\*\\*always\\*\\* wrong**");
+    if (format === "report") {
+      expect(escaped).toContain("**Great \\*\\*pizza\\*\\***");
+      expect(escaped).toContain("`` wrong `order` ``");
+    }
   });
 });
 
