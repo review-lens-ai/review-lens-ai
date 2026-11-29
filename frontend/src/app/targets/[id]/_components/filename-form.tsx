@@ -6,7 +6,7 @@ import { useId, useState } from "react";
 import { Button } from "@/app/_components/ui/button";
 import { Input } from "@/app/_components/ui/input";
 
-export function SaveAsForm({
+export function FilenameForm({
   suggestedName,
   onSave,
   onCancel,

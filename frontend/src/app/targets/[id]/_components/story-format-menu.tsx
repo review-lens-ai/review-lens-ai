@@ -26,7 +26,7 @@ import {
   type StoryFileFormat,
   type StoryFormat,
 } from "@/lib/story-exports";
-import { SaveAsForm } from "./save-as-form";
+import { FilenameForm } from "./filename-form";
 
 export function StoryFormatMenu({
   story,
@@ -82,7 +82,7 @@ export function StoryFormatMenu({
       </DropdownMenu>
       {story && saving && (
         // key: switching format starts again from that format's suggested name.
-        <SaveAsForm
+        <FilenameForm
           key={saving}
           suggestedName={suggestedStoryFilename(targetName, saving)}
           onSave={onSave}

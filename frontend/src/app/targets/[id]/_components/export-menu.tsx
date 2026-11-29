@@ -21,7 +21,7 @@ import {
   saveFile,
   type ExportKind,
 } from "@/lib/exports";
-import { SaveAsForm } from "./save-as-form";
+import { FilenameForm } from "./filename-form";
 
 const EXPORT_KINDS: ExportKind[] = ["reviews", "analysis"];
 
@@ -83,7 +83,7 @@ export function ExportMenu({ targetId, hasReviews }: { targetId: string; hasRevi
       </DropdownMenu>
       {ready && (
         // key: a newly fetched file starts from its own suggested name.
-        <SaveAsForm
+        <FilenameForm
           key={`${ready.kind}-${ready.filename}`}
           suggestedName={ready.filename}
           onSave={onSave}
