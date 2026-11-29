@@ -51,6 +51,7 @@ RUN_COPIED = (
     "reviews_ingested",
     "reviews_rejected",
     "reviews_duplicate",
+    "reviews_updated",
     "error_code",
     "source_metadata",
 )

@@ -148,7 +148,8 @@ def dataset(conn, target_id) -> dict:
     ).fetchone()
     runs = conn.execute(
         "select status::text, job_type::text, queued_at, started_at, finished_at, "
-        "reviews_ingested, reviews_rejected, reviews_duplicate, error_code "
+        "reviews_ingested, reviews_rejected, reviews_duplicate, reviews_updated, "
+        "error_code "
         "from public.ingestion_runs where target_id = %s order by queued_at",
         (target_id,),
     ).fetchall()
