@@ -85,6 +85,8 @@ function backendHas(reviewTotal: number, id = TARGET_ID, name = "Joe's Pizza") {
     http.get(`${targetUrl}/reviews`, () =>
       jsonResponse(reviewPage([review({ target_id: id })], { total: reviewTotal })),
     ),
+    // S3-007: no saved questions yet. A test that needs some adds its own handler.
+    http.get(`${targetUrl}/questions`, () => jsonResponse({ items: [] })),
     // The Ingestion tab shows the review summary (S2-006).
     http.get(`${targetUrl}/summary`, () =>
       jsonResponse({
@@ -122,6 +124,10 @@ async function openQaPanel(name = "Joe's Pizza") {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   fireEvent.click(qaButton());
+  // S3-007: the conversation shows once the saved history has loaded.
+  await waitFor(() =>
+    expect(screen.queryByRole("status", { name: "Loading your questions" })).toBeNull(),
+  );
   return page;
 }
 
@@ -653,5 +659,135 @@ describe("Review Q&A when the user switches targets", () => {
       const link = screen.getByRole("link", { name: "Switch target" });
       expect(link.getAttribute("href")).toBe("/targets");
     });
+  });
+});
+
+// S3-014: the larger set behind a grounded answer (matching_review_ids), opened from the
+// answer and loaded through the reviews endpoint with ?ids=.
+describe("matching reviews behind an answer", () => {
+  const MATCHING = Array.from({ length: 12 }, (_, i) =>
+    review({ id: `match-${i}`, target_id: TARGET_ID, review_text: `Matching review ${i}` }),
+  );
+  const READ_SOME = {
+    ...answer().context,
+    reviews_considered: MATCHING.length,
+    reviews_total: 120,
+    is_subset: true,
+  };
+
+  // The reviews endpoint, answering ?ids= like the real one: only those reviews, paged.
+  // Returns every query string it got.
+  function reviewsEndpointHolds(reviews: typeof MATCHING) {
+    const asked: URLSearchParams[] = [];
+    server.use(
+      http.get(`${TARGET_URL}/reviews`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(query);
+        const wanted = new Set(query.getAll("ids"));
+        const found = wanted.size ? reviews.filter((r) => wanted.has(r.id)) : reviews;
+        const limit = Number(query.get("limit") ?? 50);
+        const offset = Number(query.get("offset") ?? 0);
+        return jsonResponse(
+          reviewPage(found.slice(offset, offset + limit), { total: found.length, limit, offset }),
+        );
+      }),
+    );
+    return asked;
+  }
+
+  function matchingButton() {
+    return screen.findByRole("button", { name: "View 12 matching reviews" });
+  }
+
+  it("opens every review ReviewLens read, apart from the complete dataset", async () => {
+    backendHas(120);
+    questionsAnswer(
+      answered({ context: READ_SOME, matching_review_ids: MATCHING.map((r) => r.id) }),
+    );
+    await openQaPanel();
+    const asked = reviewsEndpointHolds(MATCHING);
+    askQuestion();
+    await response();
+
+    fireEvent.click(await matchingButton());
+
+    const sheet = await screen.findByRole("dialog", {
+      name: "Reviews ReviewLens read for this answer",
+    });
+    expect(sheet.textContent).toContain("This is not the complete dataset");
+    await waitFor(() => expect(sheet.textContent).toContain("Showing 1–10 of 12"));
+    expect(sheet.textContent).toContain("Matching review 0");
+    // Asked for exactly these ids, through the owner-checked reviews endpoint.
+    const query = asked.at(-1)!;
+    expect(query.getAll("ids")).toEqual(MATCHING.map((r) => r.id));
+  });
+
+  it("pages through the matching reviews", async () => {
+    backendHas(120);
+    questionsAnswer(
+      answered({ context: READ_SOME, matching_review_ids: MATCHING.map((r) => r.id) }),
+    );
+    await openQaPanel();
+    const asked = reviewsEndpointHolds(MATCHING);
+    askQuestion();
+    await response();
+    fireEvent.click(await matchingButton());
+    const sheet = await screen.findByRole("dialog");
+    await waitFor(() => expect(sheet.textContent).toContain("Showing 1–10 of 12"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() => expect(sheet.textContent).toContain("Showing 11–12 of 12"));
+    expect(asked.at(-1)!.get("offset")).toBe("10");
+    expect(sheet.textContent).toContain("Matching review 11");
+  });
+
+  it("loads nothing until the user opens it", async () => {
+    backendHas(120);
+    questionsAnswer(
+      answered({ context: READ_SOME, matching_review_ids: MATCHING.map((r) => r.id) }),
+    );
+    await openQaPanel();
+    const asked = reviewsEndpointHolds(MATCHING);
+    askQuestion();
+    await response();
+    await matchingButton();
+
+    expect(asked.some((q) => q.has("ids"))).toBe(false);
+  });
+
+  it.each([
+    ["the answer read every review", { ...READ_SOME, is_subset: false }, ["match-0"]],
+    ["the reply has no matching reviews", READ_SOME, []],
+  ])("shows no button when %s", async (_, context, ids) => {
+    backendHas(120);
+    questionsAnswer(answered({ context, matching_review_ids: ids }));
+    await openQaPanel();
+    askQuestion();
+
+    const reply = await response();
+
+    expect(reply.textContent).not.toContain("matching review");
+  });
+
+  it("says so when the reviews can't load", async () => {
+    backendHas(120);
+    questionsAnswer(
+      answered({ context: READ_SOME, matching_review_ids: MATCHING.map((r) => r.id) }),
+    );
+    await openQaPanel();
+    server.use(
+      http.get(`${TARGET_URL}/reviews`, ({ request }) =>
+        new URL(request.url).searchParams.has("ids")
+          ? apiErrorResponse(500, "INTERNAL", "Something went wrong.")
+          : jsonResponse(reviewPage([review({ target_id: TARGET_ID })], { total: 120 })),
+      ),
+    );
+    askQuestion();
+    await response();
+
+    fireEvent.click(await matchingButton());
+
+    expect(await screen.findByText("We couldn't load these reviews.")).toBeTruthy();
   });
 });
