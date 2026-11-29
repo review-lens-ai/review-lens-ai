@@ -18,6 +18,9 @@ import {
 
 const showToast = vi.fn();
 vi.mock("sonner", () => ({ toast: { success: (message: string) => showToast(message) } }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),
 }));

@@ -21,9 +21,11 @@ from app.db import get_connection
 from app.platforms import SUPPORTED_PLATFORM
 from app.repositories.questions import QuestionRepository
 from app.repositories.reviews import ReviewRepository
+from app.repositories.target_copies import TargetCopyRepository
 from app.repositories.targets import TargetRepository
 from app.schemas.reviews import ReviewPage, ReviewSummary
 from app.schemas.targets import (
+    TargetCopy,
     TargetCreate,
     TargetList,
     TargetRename,
@@ -44,6 +46,9 @@ REVIEW_PAGE_SIZE = 50
 MAX_REVIEW_PAGE_SIZE = 100
 # Postgres rejects an OFFSET past bigint (a 500); no UI pages this deep anyway.
 MAX_REVIEW_OFFSET = 100_000
+# S3-014: the most review ids one request may name. An answer's matching reviews are
+# at most a few dozen (6 tool calls of up to 10 reviews), so this is generous.
+MAX_REVIEW_IDS = 100
 
 
 def get_target_repository(
@@ -64,7 +69,14 @@ def get_question_repository(
     return QuestionRepository(conn)
 
 
+def get_target_copy_repository(
+    conn: Annotated[psycopg.Connection, Depends(get_connection)],
+) -> TargetCopyRepository:
+    return TargetCopyRepository(conn)
+
+
 Repo = Annotated[TargetRepository, Depends(get_target_repository)]
+CopyRepo = Annotated[TargetCopyRepository, Depends(get_target_copy_repository)]
 ReviewRepo = Annotated[ReviewRepository, Depends(get_review_repository)]
 QuestionRepo = Annotated[QuestionRepository, Depends(get_question_repository)]
 
@@ -154,6 +166,7 @@ def list_target_reviews(
     limit: Annotated[int, Query(ge=1, le=MAX_REVIEW_PAGE_SIZE)] = REVIEW_PAGE_SIZE,
     offset: Annotated[int, Query(ge=0, le=MAX_REVIEW_OFFSET)] = 0,
     around: UUID | None = None,
+    ids: Annotated[list[UUID] | None, Query(max_length=MAX_REVIEW_IDS)] = None,
 ) -> dict:
     """S1-022: one page of a target's saved reviews, through its owner only.
     Another user's target is a 404, indistinguishable from one that does not exist.
@@ -161,6 +174,11 @@ def list_target_reviews(
     S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
     keep only the matching reviews. total then counts the matches, so pages and
     "12 of 739" follow the filter. No filter returns every review, as before.
+
+    S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+    reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+    target's reviews matches nothing, so another target's or user's review never
+    comes back; total counts only the ones found.
 
     around: the id of one review. The page that holds it is returned (offset is
     ignored), so a link to a review can open on the right page. A review that is
@@ -176,13 +194,25 @@ def list_target_reviews(
     """
     if around is not None:
         offset = reviews.page_offset_of(
-            target_id, owner_id, around, limit=limit, review_filter=matching
+            target_id,
+            owner_id,
+            around,
+            limit=limit,
+            review_filter=matching,
+            review_ids=ids,
         )
     return {
         "items": reviews.list_for_target(
-            target_id, owner_id, limit=limit, offset=offset, review_filter=matching
+            target_id,
+            owner_id,
+            limit=limit,
+            offset=offset,
+            review_filter=matching,
+            review_ids=ids,
         ),
-        "total": reviews.count_for_target(target_id, owner_id, matching),
+        "total": reviews.count_for_target(
+            target_id, owner_id, matching, review_ids=ids
+        ),
         "limit": limit,
         "offset": offset,
     }
@@ -267,6 +297,22 @@ def rename_target(
     URL, reviews and Q&A stay (S3-BR-002). A bad name is a 422; another user's
     target is a 404, the same as a missing one (S3-BR-004)."""
     return repo.rename_owned(target_id, owner_id, payload.name)
+
+
+@router.post(
+    "/{target_id}/copy",
+    status_code=201,
+    response_model=TargetResponse,
+    responses=error_responses(404),
+)
+def copy_target(
+    target_id: UUID, payload: TargetCopy, owner_id: OwnerId, copies: CopyRepo
+) -> dict:
+    """S3-003 Save As: copy one of your own targets into a new, separate one with
+    its current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is
+    a 422; another user's target is a 404, the same as a missing one. Either way
+    nothing is created."""
+    return copies.copy_owned(target_id, owner_id, payload.name)
 
 
 @router.post("", status_code=201, response_model=TargetResponse)
