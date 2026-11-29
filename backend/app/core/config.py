@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     # Review Story: the fewest saved reviews a target needs for a story. Fewer gives
     # 409 NOT_ENOUGH_REVIEWS and queues nothing (docs/architecture/review-story.md).
     story_min_reviews: int = 30
+    # The model a story's three calls use; unset means QA_MODEL. A story call writes
+    # more than a Q&A answer, so it gets longer than qa_timeout_seconds.
+    story_model: str | None = None
+    story_timeout_seconds: float = 60
 
     # Q&A (S2-010). qa_model is an OpenRouter model id, e.g. "provider/model-name".
     qa_model: str | None = None

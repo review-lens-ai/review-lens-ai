@@ -23,6 +23,10 @@ once. This process does the slow part, one run at a time:
         embed the target's new reviews       -> reviews.embedding
                                                 (app/services/embed_reviews.py)
 
+After a pass finds no queued ingestion run, it makes one queued Review Story
+(process_next_story, app/services/stories/generate.py): claim the job, run the
+model steps one at a time, save each finished step, then save the story.
+
 Rules:
 - ONE STAGE AT A TIME: a stage is marked COMPLETED only once its data is
   written. A retried run (requeue) skips COMPLETED stages and re-runs the first
@@ -54,9 +58,13 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from app.adapters.serpapi import ReviewFetchError, SerpApiReviewSource
 from app.core.config import get_settings
+from app.core.errors import ConflictError
 from app.db import connect
+from app.llm import ChatModel, ModelUnavailableError
 from app.repositories.ingestion_raw_pages import RawPageRepository
 from app.repositories.ingestion_runs import (
     ErrorCode,
@@ -68,7 +76,9 @@ from app.repositories.ingestion_stages import (
     Stage,
     StageStatus,
 )
-from app.repositories.reviews import SavedCounts
+from app.repositories.review_search import ReviewSearchRepository
+from app.repositories.review_stories import ReviewStoryRepository
+from app.repositories.reviews import ReviewRepository, SavedCounts
 from app.repositories.targets import DuplicatePlaceError, TargetRepository
 from app.schemas.reviews import ReviewCreate
 from app.services.embed_reviews import (
@@ -78,6 +88,8 @@ from app.services.embed_reviews import (
     embed_missing,
 )
 from app.services.normalize_reviews import RejectedRecord, normalize_pages
+from app.services.stories.generate import generate_story
+from app.services.stories.prompts import StoryReplyError
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +243,82 @@ def process_run(pipeline: Pipeline, run_id: UUID | str) -> None:
         _fail_run(pipeline, run_id, ErrorCode.UNEXPECTED, _describe(error))
 
 
+# --- Review Story jobs ----------------------------------------------------------
+
+
+def process_next_story(conn: Any, make_model: Callable[[], ChatModel]) -> bool:
+    """Claim and make the oldest QUEUED story. False if none was queued.
+
+    Each finished model step is saved and committed at once, so a job that fails or
+    is cut off keeps them for a retry. The story itself is saved only when every
+    step worked; a failure stores only an error code and keeps the previous story."""
+    stories = ReviewStoryRepository(conn)
+    stories.finish_stale_jobs()
+    job = stories.claim_next_queued()
+    conn.commit()  # RUNNING is visible to the Story tab at once
+    if job is None:
+        return False
+    story_id = job["id"]
+    logger.info("Review story %s started", story_id)
+
+    def save_step(step: str, result: object) -> None:
+        stories.save_stage_result(story_id, step, result)
+        conn.commit()
+
+    try:
+        target = stories.target_for(story_id)
+        owner = target["owner_id"]
+        content = generate_story(
+            make_model(),
+            ReviewSearchRepository.for_owner(conn, target["id"], owner),
+            place=target["name"],
+            platform=target["platform"],
+            summary=ReviewRepository(conn).summary_for_target(target["id"], owner),
+            saved=stories.stage_results(story_id),
+            save_step=save_step,
+        )
+        stories.complete(story_id, content)
+        conn.commit()
+        logger.info("Review story %s finished", story_id)
+    except ConflictError:
+        # Timed out or deleted while it was being made: nobody will see it.
+        conn.rollback()
+        logger.info("Review story %s stopped: it is no longer running", story_id)
+    except ModelUnavailableError as error:
+        _fail_story(conn, stories, story_id, "MODEL_UNAVAILABLE", error)
+    except (StoryReplyError, ValidationError) as error:
+        _fail_story(conn, stories, story_id, "INVALID_MODEL_REPLY", error)
+    except Exception as error:
+        _fail_story(conn, stories, story_id, "UNEXPECTED", error)
+    return True
+
+
+def _story_model(settings: Any) -> ChatModel:
+    from app.llm.openrouter import make_chat_model  # loads the provider SDK
+
+    return make_chat_model(
+        settings, model=settings.story_model, timeout=settings.story_timeout_seconds
+    )
+
+
+def _fail_story(
+    conn: Any,
+    stories: ReviewStoryRepository,
+    story_id: UUID | str,
+    error_code: str,
+    error: Exception,
+) -> None:
+    conn.rollback()
+    logger.warning(
+        "Review story %s failed (%s): %s",
+        story_id,
+        error_code,
+        scrub_detail(_describe(error)),
+    )
+    stories.fail(story_id, error_code)
+    conn.commit()
+
+
 def run_forever(poll_seconds: float = POLL_SECONDS) -> None:
     """Process queued runs until stopped (Ctrl+C). A failure in one pass is
     logged and the loop goes on, so one bad run never stops the worker."""
@@ -243,9 +331,10 @@ def run_forever(poll_seconds: float = POLL_SECONDS) -> None:
         worked = False
         try:
             with connect() as conn:
+                # Ingestion first: a story waits behind a queued ingestion run.
                 worked = process_next_run(
                     Pipeline.for_connection(conn, settings, embedder)
-                )
+                ) or process_next_story(conn, lambda: _story_model(settings))
         except Exception as error:
             logger.error("Worker pass failed: %s", scrub_detail(_describe(error)))
         if not worked:

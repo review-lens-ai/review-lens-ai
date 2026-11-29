@@ -1,4 +1,4 @@
-"""S2-010: the ChatModel behind Q&A, through OpenRouter.
+"""S2-010: the ChatModel behind Q&A and the Review Story, through OpenRouter.
 
     model = make_chat_model(get_settings())   # ModelUnavailableError if not configured
 
@@ -45,15 +45,20 @@ class OpenRouterChatModel:
         return _BoundOpenRouter(self._chat.bind_tools(tools, tool_choice=tool_choice))
 
 
-def make_chat_model(settings) -> OpenRouterChatModel:
-    if settings.openrouter_api_key is None or not settings.qa_model:
+def make_chat_model(
+    settings, *, model: str | None = None, timeout: float | None = None
+) -> OpenRouterChatModel:
+    """The model and timeout default to Q&A's (QA_MODEL, qa_timeout_seconds); the
+    Review Story worker passes its own."""
+    model = model or settings.qa_model
+    if settings.openrouter_api_key is None or not model:
         raise ModelUnavailableError("OPENROUTER_API_KEY and QA_MODEL must be set")
     return OpenRouterChatModel(
         ChatOpenAI(
-            model=settings.qa_model,
+            model=model,
             base_url=OPENROUTER_BASE_URL,
             api_key=settings.openrouter_api_key,
-            timeout=settings.qa_timeout_seconds,
+            timeout=timeout or settings.qa_timeout_seconds,
             temperature=0,
             max_retries=1,
         )

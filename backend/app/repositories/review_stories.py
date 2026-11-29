@@ -7,10 +7,10 @@ Job lifecycle (the same shape as ingestion runs):
        │ └─────────────────► FAILED    (TIMEOUT: waited too long)
        └──── retry() ◄────── FAILED    (the same job again; its stage_results are kept)
 
-    API (app/api/stories.py)              worker (Review Story issue 8)
-    create_job, latest_completed,         claim_next_queued, stage_results,
-    newest_job, list_for_target, get,     save_stage_result, complete, fail,
-    retry, delete                         finish_stale_jobs
+    API (app/api/stories.py)              worker (app/worker.py)
+    create_job, latest_completed,         claim_next_queued, target_for,
+    newest_job, list_for_target, get,     stage_results, save_stage_result,
+    retry, delete                         complete, fail, finish_stale_jobs
 
 Rules this module enforces, with the database having the final say:
 - OWNERSHIP: every API method is scoped to a target the user owns. Another user's
@@ -40,7 +40,12 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app.core.errors import ConflictError, StoryInProgressError, StoryLimitReachedError
+from app.core.errors import (
+    ConflictError,
+    NotFoundError,
+    StoryInProgressError,
+    StoryLimitReachedError,
+)
 from app.repositories.targets import TargetRepository
 from app.schemas.stories import StoryContent, StoryErrorCode
 
@@ -199,6 +204,22 @@ class ReviewStoryRepository:
             returning {_JOB_COLUMNS}
             """
         ).fetchone()
+
+    def target_for(self, story_id: UUID | str) -> dict:
+        """The analysis a job belongs to, with its owner (id, owner_id, name,
+        platform), for the worker. NotFoundError if the job does not exist."""
+        row = self._conn.execute(
+            """
+            select t.id, t.owner_id, t.name, t.platform
+              from public.review_stories s
+              join public.analysis_targets t on t.id = s.target_id
+             where s.id = %s
+            """,
+            (story_id,),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("Story not found.")
+        return row
 
     def stage_results(self, story_id: UUID | str) -> dict:
         """The model steps this job already finished, by step name, e.g.
