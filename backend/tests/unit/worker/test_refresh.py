@@ -127,3 +127,20 @@ def test_a_refresh_uses_the_refresh_cap_and_the_search_limit(log):
     assert google.searches == 1
     assert pipeline.runs.metadata["max_reviews"] == 5
     assert pipeline.runs.metadata["stopped_because"] == "SEARCH_LIMIT"
+
+
+def test_a_run_that_saves_nothing_leaves_the_cursor_alone(log):
+    # Only rating-only reviews and no next page: every record is rejected, so the
+    # run ends FAILED, and a failed run never moves the cursor.
+    rating_only = [r for r in PAGE_1["reviews"] if not r.get("snippet")]
+    page = {**PAGE_1, "reviews": rating_only, "serpapi_pagination": {}}
+    pipeline, _ = make_pipeline(
+        log,
+        targets=FakeTargets(log, place_id="known"),
+        open_source=_source_answering(lambda request: httpx.Response(200, json=page)),
+    )
+
+    process_next_run(pipeline)
+
+    assert pipeline.runs.result[:2] == ("SUCCEEDED", 0)  # mark_succeeded: FAILED
+    assert pipeline.targets.saved_cursor is None

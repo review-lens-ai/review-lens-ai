@@ -76,12 +76,12 @@ A failure raises a `ReviewFetchError`. Its `error_code` goes to `mark_failed`, a
 
    | Reason | When |
    |---|---|
-   | `CAP_REACHED` | the cap's worth of **new** reviews fetched (not seen by an earlier run): `MAX_REVIEWS_PER_RUN` on a first ingestion, `REFRESH_MAX_REVIEWS` on a refresh. The last request asks only for the reviews still needed |
+   | `CAP_REACHED` | the cap's worth of **new** reviews fetched (not seen by an earlier run): `MAX_REVIEWS_PER_RUN` on a first ingestion, `REFRESH_MAX_REVIEWS` older ones on a refresh (the new reviews above the seen ones do not count, section 3a). The last request asks only for the reviews still needed |
    | `SEARCH_LIMIT` | a refresh used `MAX_SEARCHES_PER_RUN` searches, whatever they found. A first ingestion has no search limit: its cap bounds it |
    | `CAUGHT_UP` | a refresh reached reviews the target has, and every older review was collected before (section 3a) |
    | `NO_MORE_PAGES` | the last page had no next-page token |
-   | `EMPTY_PAGE` | a page came back with no reviews |
-   | `REPEATED_TOKEN` | SerpApi gave a token already used in this run, which would loop forever |
+   | `EMPTY_PAGE` | a page came back with no reviews. Not the end: the cursor keeps that page's token, so the next run retries it |
+   | `REPEATED_TOKEN` | SerpApi gave a token already used in this run, which would loop forever. Not the end: the cursor is kept at the last page read |
    | `NO_RESULTS` | SerpApi says the place has no reviews |
 
 4. **Clean every page before returning it:**
@@ -97,8 +97,8 @@ A failure raises a `ReviewFetchError`. Its `error_code` goes to `mark_failed`, a
 
 A run on a target that already has reviews is a refresh. Same button, same endpoint, same target, a new `ingestion_runs` row. It does two things:
 
-1. **New reviews.** Read newest first from page 1 until a page on which **every** review was seen before (saved or rejected). A page that mixes new and seen reviews does not count: that one extra page is a margin for reviews Google publishes late or out of date order.
-2. **Older reviews.** Jump to `analysis_targets.older_page_token`, the token for the page after the oldest one any earlier run read, and keep reading until the cap.
+1. **New reviews.** Read newest first from page 1 until a page on which **every** review was seen before (saved or rejected), however many new reviews there are: they do not count toward the cap. Stopping at the cap here would leave the rest unread for good, because the next refresh would find the top seen and jump past them. A page that mixes new and seen reviews does not count: that one extra page is a margin for reviews Google publishes late or out of date order.
+2. **Older reviews.** Jump to `analysis_targets.older_page_token`, the token for the page after the oldest one any earlier run read, and keep reading until `REFRESH_MAX_REVIEWS` older reviews.
 
 Example, a place with 500 reviews and a cap of 100:
 
@@ -106,14 +106,15 @@ Example, a place with 500 reviews and a cap of 100:
 |---|---|---|---|
 | First ingestion | reviews 1–100 | 6 | 100 |
 | Refresh, nothing new | page 1 (all seen), then 101–200 | 6 | 200 |
-| Refresh, 4 new | page 1 (4 new), page 2 (all seen), then the next older ones | 7 | 300 |
+| Refresh, 4 new | page 1 (4 new), page 2 (all seen), then 100 older | 7 | 304 |
 | … | until the last page; then `all_reviews_collected` | | 500 |
 | Refresh after that | page 1 only (`CAUGHT_UP`) | 1 | 500 + new |
 
 Rules:
 
 - **Seen = saved or rejected.** `ReviewRepository.seen_review_ids_for_target` reads both `reviews` and `ingestion_rejections`. Rating-only reviews are rejected on every run, so without them a page holding one would never count as seen. A review without a `review_id` always counts as new.
-- **The cursor** (`older_page_token`, `all_reviews_collected`) moves only when a run read older reviews, and only in the NORMALIZATION commit, with the reviews. A refresh that hits the cap before it reaches seen reviews leaves it alone.
+- **The cursor** (`older_page_token`, `all_reviews_collected`) moves only when a run read older reviews, and only in the NORMALIZATION commit, with the reviews. A refresh that hits the search limit before it reaches seen reviews leaves it alone, and so does a run that saves nothing (it ends FAILED).
+- **Only the last page ends it.** `all_reviews_collected` is set only by `NO_MORE_PAGES` or `NO_RESULTS`. An empty page or a repeated token can be a SerpApi glitch, so the cursor stays at the last page read and the next run retries.
 - **A refused or empty answer to the saved token** (expired, unknown) does not fail the run: it walks down from page 1 instead (`resume_rejected`), past the seen pages, and saves the new cursor where it stops. `MAX_SEARCHES_PER_RUN` caps how far one walk goes; the next refresh continues from there.
 - **Overlap is harmless.** New reviews push older ones down, so a saved token can re-read a few seen reviews. They are duplicates.
 - **Nothing is deleted.** A review missing from a later response stays: SerpApi never confirms a complete dataset (S3-BR-015).
@@ -196,5 +197,5 @@ A place with no reviews is **not** an error: the result has no pages. The worker
 - Google's cookie-consent redirect, which servers in the EU can get when following short links.
 - The spike's plan of several sort orders per run (lowest-rated, newest, most relevant).
 - Not yet confirmed against live SerpApi: short-link redirects, the last page having no next-page token, `review_id` staying the same across runs, and a `next_page_token` still working days later (section 3a falls back to walking down if it does not).
-- More than `REFRESH_MAX_REVIEWS` new reviews between two refreshes: the refresh stops at the cap before reaching seen reviews, leaving a gap between them that no run fills.
+- More than about 290 new reviews between two refreshes: the 15-search limit (`MAX_SEARCHES_PER_RUN`) stops the refresh before it reaches seen reviews, leaving a gap between them that no run fills.
 - Edited reviews (S3-010): a review already saved keeps its first version.

@@ -371,7 +371,9 @@ def _normalize_and_finish(pipeline: Pipeline, run_id: UUID | str, target: dict) 
         + (len(result.rejected) - len(rejected))
     )
     cursor = (pipeline.runs.source_metadata(run_id) or {}).get("older_cursor")
-    if cursor is not None:
+    # A run that saved nothing ends FAILED (mark_succeeded), and a failed run
+    # never moves the cursor.
+    if cursor is not None and (saved or duplicates):
         pipeline.targets.save_older_cursor(
             target["id"],
             target["owner_id"],
