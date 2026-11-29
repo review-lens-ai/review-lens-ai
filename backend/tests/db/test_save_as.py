@@ -53,6 +53,7 @@ def make_original(conn):
         )["id"]
         conn.execute(
             "update public.analysis_targets set source_place_id = %s, "
+            "older_page_token = 'older-page', "
             """source_metadata = '{"address": "1 Main St"}' where id = %s""",
             (DATA_ID, target_id),
         )
@@ -140,7 +141,8 @@ def dataset(conn, target_id) -> dict:
     """The target's place and data without ids, so an original and its copy
     compare equal when the copy has the same reviews."""
     place = conn.execute(
-        "select platform, source_url, source_place_id, source_metadata "
+        "select platform, source_url, source_place_id, source_metadata, "
+        "older_page_token, all_reviews_collected "
         "from public.analysis_targets where id = %s",
         (target_id,),
     ).fetchone()

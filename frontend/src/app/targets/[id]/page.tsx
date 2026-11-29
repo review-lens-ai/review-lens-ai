@@ -202,7 +202,7 @@ function TargetWorkspace({
     onStart: latest.start,
     starting: latest.starting,
     disabled: latest.starting || isActive(latestStatus),
-    refresh: reviews.total > 0 || latestStatus === "COMPLETED" || latestStatus === "PARTIAL",
+    refresh: (savedReviews ?? 0) > 0 || latestStatus === "COMPLETED" || latestStatus === "PARTIAL",
   };
 
   // A never-ingested target opens on Ingestion, the first step of the flow (§1);
