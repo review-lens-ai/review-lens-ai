@@ -299,7 +299,7 @@ function TargetWorkspace({
         <div
           id={qaPanelId}
           hidden={!qaOpen}
-          className="h-[75dvh] min-h-[28rem] lg:sticky lg:top-4 lg:h-[calc(100dvh-8rem)]"
+          className="h-[75dvh] min-h-112 lg:sticky lg:top-4 lg:h-[calc(100dvh-8rem)]"
         >
           <ReviewQaPanel
             target={target}
@@ -312,7 +312,7 @@ function TargetWorkspace({
         <div
           className={
             qaOpen
-              ? "hidden min-h-[28rem] flex-col overflow-hidden rounded-xl border bg-card lg:sticky lg:top-4 lg:flex lg:h-[calc(100dvh-8rem)]"
+              ? "hidden min-h-112 flex-col overflow-hidden rounded-xl border bg-card lg:sticky lg:top-4 lg:flex lg:h-[calc(100dvh-8rem)]"
               : "flex flex-col"
           }
         >
@@ -452,7 +452,7 @@ function TargetContextHeader({
       >
         <StatusBadge status={status} />
         <span>
-          {runDetail(run)}
+          {runDetail(run, reviewTotal)}
           {run?.status === "FAILED" &&
             !!reviewTotal &&
             ` · Showing ${reviewCount(reviewTotal)} from earlier runs`}
@@ -644,6 +644,8 @@ function IngestionPanel({
     ["Started", startedText(run)],
     ["Finished", run.finished_at ? formatRunTime(run.finished_at) : "Not finished yet"],
     ["Reviews saved", run.reviews_ingested],
+    // S3-010: saved earlier, edited on the source since, and updated by this run.
+    ["Updated (edited since)", run.reviews_updated ?? 0],
     ["Skipped as unusable", run.reviews_rejected],
     // S3-009: saved or skipped by an earlier run, so not counted again.
     ["Seen in an earlier run", run.reviews_duplicate],
