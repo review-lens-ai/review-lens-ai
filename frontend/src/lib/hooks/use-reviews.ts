@@ -142,14 +142,14 @@ export function useReviews(
   }
 
   const data = shown.data;
-  const total = data?.total ?? 0;
+  const matchingTotal = data?.total ?? 0;
   return {
     // null until the first page has loaded.
     reviews: data?.items ?? null,
     // The reviews that match the filters (every review when none are applied).
-    total,
+    matchingTotal,
     // Every saved review of the target, whatever the filters.
-    datasetTotal: filtered ? (everything.data?.total ?? total) : total,
+    datasetTotal: filtered ? (everything.data?.total ?? matchingTotal) : matchingTotal,
     // The page of the reviews on screen (from the answer, so the two always match).
     page: data ? data.offset / REVIEWS_PAGE_SIZE : current.page,
     // The reviews couldn't load at all.

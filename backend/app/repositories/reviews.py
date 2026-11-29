@@ -50,7 +50,9 @@ _ALL = ReviewFilter()
 
 
 def where_clause(
-    target_id: UUID | str, review_filter: ReviewFilter
+    target_id: UUID | str,
+    review_filter: ReviewFilter,
+    review_ids: list[UUID] | None = None,
 ) -> tuple[str, list]:
     """SQL after "where", and its parameters, for one target and one filter.
 
@@ -59,9 +61,17 @@ def where_clause(
     "reviewed since". target_id is always the first condition and is never taken
     from the filter. Every condition is ANDed. A review with no date never matches
     a date condition (reviewed_at is NULL, and NULL >= x is not true).
+
+    review_ids (S3-014) keeps only those reviews, e.g. the ones behind one Q&A
+    answer. It is a separate argument, not a ReviewFilter field, because
+    ReviewFilter is also the model's search tool schema. An id of another target
+    simply matches nothing, since target_id is still the first condition.
     """
     conditions = ["target_id = %s"]
     params: list = [target_id]
+    if review_ids is not None:
+        conditions.append("id = any(%s::uuid[])")
+        params.append([str(review_id) for review_id in review_ids])
     if review_filter.keywords is not None:
         # websearch_to_tsquery accepts any text: it never raises on odd input.
         conditions.append("search_vector @@ websearch_to_tsquery('english', %s)")
@@ -195,12 +205,13 @@ class ReviewRepository:
         limit: int | None = None,
         offset: int = 0,
         review_filter: ReviewFilter = _ALL,
+        review_ids: list[UUID] | None = None,
     ) -> list[dict]:
         """Reviews of a target the user owns, newest first; otherwise NotFoundError.
-        limit=None returns them all. review_filter (S3-016) keeps only the matching
-        reviews; it only reads, never changes a review."""
+        limit=None returns them all. review_filter (S3-016) and review_ids (S3-014)
+        keep only the matching reviews; they only read, never change a review."""
         self._targets.get_owned(target_id, owner_id)
-        where, params = where_clause(target_id, review_filter)
+        where, params = where_clause(target_id, review_filter, review_ids)
         return self._conn.execute(
             f"""
             select id, target_id, run_id, rating, review_text, mapping_version,
@@ -222,13 +233,14 @@ class ReviewRepository:
         *,
         limit: int,
         review_filter: ReviewFilter = _ALL,
+        review_ids: list[UUID] | None = None,
     ) -> int:
         """Offset of the page that holds one review, in the same order as
         list_for_target with the same filter. NotFoundError if the target is not the
         user's or the review is not in it, or does not match the filter (the cases
         look the same to the caller)."""
         self._targets.get_owned(target_id, owner_id)
-        where, params = where_clause(target_id, review_filter)
+        where, params = where_clause(target_id, review_filter, review_ids)
         row = self._conn.execute(
             f"""
             select position from (
@@ -250,11 +262,12 @@ class ReviewRepository:
         target_id: UUID | str,
         owner_id: UUID | str,
         review_filter: ReviewFilter = _ALL,
+        review_ids: list[UUID] | None = None,
     ) -> int:
         """How many reviews a target the user owns has, or how many match
-        review_filter; otherwise NotFoundError."""
+        review_filter and review_ids; otherwise NotFoundError."""
         self._targets.get_owned(target_id, owner_id)
-        where, params = where_clause(target_id, review_filter)
+        where, params = where_clause(target_id, review_filter, review_ids)
         return self._conn.execute(
             f"select count(*) as total from public.reviews where {where}",
             params,

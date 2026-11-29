@@ -4,7 +4,7 @@
 // handled for every request by the QueryProvider.
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, errorMessage, isUnauthorized } from "@/lib/api";
+import { errorMessage, isTargetMissing, isUnauthorized } from "@/lib/api";
 import {
   getListQuestionsQueryKey,
   type QuestionList,
@@ -13,15 +13,12 @@ import {
 } from "@/lib/generated/api";
 import type { SavedQaExchange } from "@/lib/qa-history";
 
-// The target is gone or not this user's. A 404 without this code (e.g. the endpoint not
-// deployed yet) only means the history couldn't load.
-function isTargetMissing(error: unknown): boolean {
-  return error instanceof ApiError && error.code === "NOT_FOUND";
-}
-
 type QaHistoryState = {
   // null while loading, and when loading failed.
   exchanges: SavedQaExchange[] | null;
+  // Every saved question, including earlier ones not in `exchanges` (the backend sends
+  // only the latest page). null while loading, and when loading failed.
+  total: number | null;
   // The history couldn't load. Q&A still works; earlier questions just aren't shown.
   failed: boolean;
   targetMissing: boolean;
@@ -35,6 +32,7 @@ export function useQaHistory(targetId: string, { enabled }: { enabled: boolean }
 
   return {
     exchanges: data?.items ?? null,
+    total: data?.total ?? null,
     failed: Boolean(error) && !isUnauthorized(error) && !isTargetMissing(error),
     targetMissing: isTargetMissing(error),
   };

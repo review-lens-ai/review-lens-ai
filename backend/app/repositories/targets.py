@@ -9,6 +9,9 @@ One exception: get_for_run is for the ingestion worker (app/worker.py), which
 works from a run id, not from a request. The run was created by
 IngestionRunRepository.create_run, which checked ownership first. Never call
 get_for_run with an id that came from a request.
+
+One other module writes analysis_targets: repositories/target_copies.py (S3-003
+Save As), which follows the same owner_id rule.
 """
 
 from uuid import UUID

@@ -41,6 +41,7 @@ import { ConfirmDialog } from "@/app/_components/confirm-dialog";
 import { EmptyState } from "@/app/_components/empty-state";
 import { ReviewCard } from "@/app/_components/review-card";
 import { AskQuestionContext, FollowUpSuggestions } from "./follow-up-suggestions";
+import { MatchingReviews } from "./matching-reviews";
 import { Button } from "@/app/_components/ui/button";
 import { Skeleton } from "@/app/_components/ui/skeleton";
 import type { AnswerResponse, AnswerStatus } from "@/lib/generated/api";
@@ -96,9 +97,16 @@ export function ReviewQaPanel({ open, ...props }: PanelProps & { open: boolean }
   // and is never swapped out afterwards: a later refetch (after each answer, or when the
   // browser tab regains focus) briefly empties the query while it runs, and showing the
   // loading state then would unmount the conversation and lose what is on screen.
-  const [start, setStart] = useState<{ saved: SavedQaExchange[]; failed: boolean } | null>(null);
+  // earlier: saved questions older than the page the backend sent, which are not shown.
+  const [start, setStart] = useState<{
+    saved: SavedQaExchange[];
+    earlier: number;
+    failed: boolean;
+  } | null>(null);
   if (start === null && (history.exchanges !== null || history.failed)) {
-    setStart({ saved: history.exchanges ?? [], failed: history.failed });
+    const saved = history.exchanges ?? [];
+    const earlier = Math.max(0, (history.total ?? saved.length) - saved.length);
+    setStart({ saved, earlier, failed: history.failed });
   }
 
   useEffect(() => {
@@ -116,7 +124,14 @@ export function ReviewQaPanel({ open, ...props }: PanelProps & { open: boolean }
     );
   }
 
-  return <QaConversation {...props} saved={start.saved} historyFailed={start.failed} />;
+  return (
+    <QaConversation
+      {...props}
+      saved={start.saved}
+      earlier={start.earlier}
+      historyFailed={start.failed}
+    />
+  );
 }
 
 // The panel around the conversation. The dataset answers come from, always in view
@@ -168,8 +183,9 @@ function QaConversation({
   onNotFound,
   onClose,
   saved,
+  earlier,
   historyFailed,
-}: PanelProps & { saved: SavedQaExchange[]; historyFailed: boolean }) {
+}: PanelProps & { saved: SavedQaExchange[]; earlier: number; historyFailed: boolean }) {
   const initialTurns = useMemo(() => saved.map(turnOf), [saved]);
   const { turns, ask, retry, clear, asking } = useAskQuestion(target.id, {
     onTargetMissing: onNotFound,
@@ -201,7 +217,11 @@ function QaConversation({
   });
 
   const reviews = reviewTotal === null ? "Loading reviews…" : reviewCount(reviewTotal);
-  const subtitle = `${questionCount(turns.length)} · ${reviews} · ${platformLabel(target.platform)}`;
+  // Counts include saved questions older than the loaded page, so the header and the
+  // Clear dialog match what is saved, not just what is on screen. Clearing removes them too.
+  const hiddenEarlier = cleared ? 0 : earlier;
+  const questions = hiddenEarlier + turns.length;
+  const subtitle = `${questionCount(questions)} · ${reviews} · ${platformLabel(target.platform)}`;
   let status: React.ReactNode = null;
   if (saved.length > 0 && !cleared && turns.length > 0) {
     status = <span className="text-xs font-medium text-success">History restored</span>;
@@ -214,6 +234,12 @@ function QaConversation({
       {historyFailed && (
         <p role="status" className="border-b bg-warning/10 px-5 py-2 text-sm text-warning">
           Your earlier questions couldn&apos;t load. You can still ask new ones.
+        </p>
+      )}
+      {hiddenEarlier > 0 && (
+        <p className="border-b px-5 py-2 text-sm text-muted-foreground">
+          Showing your latest {questionCount(turns.length)}. {hiddenEarlier.toLocaleString()}{" "}
+          earlier {hiddenEarlier === 1 ? "one is" : "ones are"} saved but not shown here.
         </p>
       )}
       {reviewTotal === 0 && turns.length === 0 ? (
@@ -240,7 +266,7 @@ function QaConversation({
         open={clearOpen}
         onOpenChange={setClearOpen}
         title="Clear Q&A history?"
-        description={clearDescription(turns.length, target.name)}
+        description={clearDescription(questions, target.name)}
         confirmLabel="Clear Q&A History"
         pendingLabel="Clearing…"
         pending={clearing.clearing}
@@ -630,6 +656,12 @@ function Answer({ response }: { response: AnswerResponse }) {
           </ul>
         </details>
       )}
+      {/* S3-014: every review ReviewLens read for this answer, not only the cited ones. */}
+      <MatchingReviews
+        targetId={response.context.target_id}
+        reviewIds={response.matching_review_ids ?? []}
+        isSubset={is_subset}
+      />
     </article>
   );
 }

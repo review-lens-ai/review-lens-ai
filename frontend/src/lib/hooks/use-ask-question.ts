@@ -9,7 +9,7 @@
 // another target (<TargetWorkspace key={id}>, S2-BR-014).
 import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, isUnauthorized } from "@/lib/api";
+import { isTargetMissing, isUnauthorized } from "@/lib/api";
 import {
   type AnswerResponse,
   getListQuestionsQueryKey,
@@ -36,12 +36,6 @@ export function turnOf(exchange: SavedQaExchange): QaTurn {
     state: "answered",
     response: exchange.response,
   };
-}
-
-// The target is gone or not this user's. A 404 without this code (e.g. an endpoint
-// not deployed yet) is a failed question, not a missing target.
-function isTargetMissing(error: Error): boolean {
-  return error instanceof ApiError && error.code === "NOT_FOUND";
 }
 
 export function useAskQuestion(
