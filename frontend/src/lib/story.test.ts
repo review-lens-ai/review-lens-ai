@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import fixture from "../../../contracts/review_story_restaurant.json";
-import { formatCounts, formatRating, quotesFor, storySlides, type ReviewStory } from "./story";
+import { STORY } from "@/test/factories";
+import { formatCounts, formatRating, quotesFor, storySlides } from "./story";
 
-// Assigning the shared fixture to the type checks the two still agree.
-// JSON gives status as a plain string; the backend contract test checks it is COMPLETED.
-const story: ReviewStory = { ...fixture, status: "COMPLETED", error_code: null };
+// STORY is the contract's example story, typed as the generated ReviewStory, so the
+// typecheck fails if the fixture and the API stop agreeing.
+const story = STORY;
 
 describe("storySlides", () => {
   it("starts with the headline, then what to keep doing, then phases biggest gap first", () => {

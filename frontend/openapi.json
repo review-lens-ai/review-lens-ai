@@ -1894,7 +1894,8 @@
           "low_rated_mentions",
           "average_rating",
           "label",
-          "description"
+          "description",
+          "review_ids"
         ],
         "title": "Finding",
         "description": "A labelled complaint or praise (model call 2), with its counts (SQL)."
@@ -2135,7 +2136,8 @@
           "position",
           "name",
           "keywords",
-          "narration"
+          "narration",
+          "pain_points"
         ],
         "title": "Phase",
         "description": "One step of a customer's visit (model call 1), with its counts (SQL)."
@@ -2501,32 +2503,12 @@
             "title": "Started At"
           },
           "finished_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "format": "date-time",
             "title": "Finished At"
           },
           "error_code": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "MODEL_UNAVAILABLE",
-                  "INVALID_MODEL_REPLY",
-                  "TIMEOUT",
-                  "UNEXPECTED"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "null",
             "title": "Error Code"
           },
           "content": {
@@ -2700,10 +2682,12 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "schema_version",
           "review_count",
           "average_rating",
           "headline",
           "summary",
+          "keep_doing",
           "phases"
         ],
         "title": "StoryContent"

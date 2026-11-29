@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import fixture from "../../../contracts/review_story_restaurant.json";
+import { STORY } from "@/test/factories";
 import { formatReviewDate } from "./reviews";
-import { formatCounts, storySlides, type ReviewStory } from "./story";
+import { formatCounts, storySlides } from "./story";
 import {
   RECOMMENDED_FORMAT,
   STORY_FORMATS,
@@ -11,8 +11,7 @@ import {
   type StoryFileFormat,
 } from "./story-exports";
 
-// JSON gives status as a plain string; the backend contract test checks it is COMPLETED.
-const story: ReviewStory = { ...fixture, status: "COMPLETED", error_code: null };
+const story = STORY;
 const TARGET = "Joe's Pizza";
 const FILE_FORMATS: StoryFileFormat[] = ["outline", "report"];
 

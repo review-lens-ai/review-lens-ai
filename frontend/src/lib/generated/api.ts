@@ -129,7 +129,7 @@ export interface Finding {
      */
   description: string;
   /** @maxItems 3 */
-  review_ids?: string[];
+  review_ids: string[];
 }
 
 export type IngestionRunResponseJobType = typeof IngestionRunResponseJobType[keyof typeof IngestionRunResponseJobType];
@@ -200,16 +200,6 @@ export interface LatestIngestionRun {
   skipped_reasons?: SkippedReason[];
 }
 
-export type ReviewStoryResponseErrorCode = typeof ReviewStoryResponseErrorCode[keyof typeof ReviewStoryResponseErrorCode] | null;
-
-
-export const ReviewStoryResponseErrorCode = {
-  MODEL_UNAVAILABLE: 'MODEL_UNAVAILABLE',
-  INVALID_MODEL_REPLY: 'INVALID_MODEL_REPLY',
-  TIMEOUT: 'TIMEOUT',
-  UNEXPECTED: 'UNEXPECTED',
-} as const;
-
 /**
  * One step of a customer's visit (model call 1), with its counts (SQL).
  */
@@ -239,11 +229,11 @@ export interface Phase {
      */
   narration: string;
   /** @maxItems 5 */
-  pain_points?: Finding[];
+  pain_points: Finding[];
 }
 
 export interface StoryContent {
-  schema_version?: 1;
+  schema_version: 1;
   /** @minimum 0 */
   review_count: number;
   average_rating: number | null;
@@ -258,7 +248,7 @@ export interface StoryContent {
      */
   summary: string;
   /** @maxItems 5 */
-  keep_doing?: Finding[];
+  keep_doing: Finding[];
   /**
      * @minItems 3
      * @maxItems 6
@@ -275,8 +265,9 @@ export interface ReviewStoryResponse {
   status: 'COMPLETED';
   queued_at: string;
   started_at: string | null;
-  finished_at: string | null;
-  error_code: ReviewStoryResponseErrorCode;
+  finished_at: string;
+  /** @nullable */
+  error_code: null;
   content: StoryContent;
   quotes: EvidenceReview[];
 }

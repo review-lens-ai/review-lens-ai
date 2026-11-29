@@ -2,7 +2,7 @@
 // not on the target page yet; the Story tab (issue 6) will place it there.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@/test";
-import fixture from "../../../../../contracts/review_story_restaurant.json";
+import { STORY } from "@/test/factories";
 import type { ReviewStory } from "@/lib/story";
 import { StoryFormatMenu } from "./_components/story-format-menu";
 
@@ -12,8 +12,7 @@ vi.mock("@/lib/exports", async (importOriginal) => ({
   saveFile,
 }));
 
-// JSON gives status as a plain string; the backend contract test checks it is COMPLETED.
-const story: ReviewStory = { ...fixture, status: "COMPLETED", error_code: null };
+const story = STORY;
 
 function renderMenu(props: { story?: ReviewStory | null; onShowSlides?: () => void } = {}) {
   render(

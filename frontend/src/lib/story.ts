@@ -2,66 +2,28 @@
 // slide outline and the Markdown report all read the slides from storySlides(), so they
 // show the same things in the same order with the same numbers.
 //
-// The types mirror backend/app/schemas/stories.py (contract: docs/architecture/review-story.md).
-// Once the story routes exist, Orval generates ReviewStoryResponse; use that type instead.
+// The types are the ones Orval generates from the API (backend/app/schemas/stories.py),
+// under the names the slides and exports use.
 
-export type StoryQuote = {
-  id: string;
-  rating: number;
-  review_text: string;
-  reviewed_at: string | null;
-};
+import type {
+  EvidenceReview,
+  Finding,
+  Phase,
+  ReviewStoryJob as ApiReviewStoryJob,
+  ReviewStoryResponse,
+  StoryContent as ApiStoryContent,
+} from "@/lib/generated/api";
 
+export type StoryQuote = EvidenceReview;
 // Counts come from SQL, never from the model. Low-rated means 1 to 2 stars.
-type Counts = {
-  mentions: number;
-  low_rated_mentions: number;
-  average_rating: number | null; // null when nothing mentions it
-};
-
-export type StoryFinding = Counts & {
-  label: string;
-  description: string;
-  review_ids: string[];
-};
-
-export type StoryPhase = Counts & {
-  position: number; // order in the journey, 1 first
-  name: string;
-  keywords: string[];
-  narration: string;
-  pain_points: StoryFinding[];
-};
-
-export type StoryContent = {
-  schema_version: number;
-  review_count: number;
-  average_rating: number | null;
-  headline: string;
-  summary: string;
-  keep_doing: StoryFinding[];
-  phases: StoryPhase[]; // biggest gap first
-};
-
+type Counts = Pick<Finding, "mentions" | "low_rated_mentions" | "average_rating">;
+export type StoryFinding = Finding;
+export type StoryPhase = Phase; // position: order in the journey, 1 first
+export type StoryContent = ApiStoryContent; // phases: biggest gap first
 // One story generation. A story is made by a background job, like an ingestion run.
-export type ReviewStoryJob = {
-  id: string;
-  target_id: string;
-  status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
-  queued_at: string;
-  started_at: string | null;
-  finished_at: string | null;
-  error_code: "MODEL_UNAVAILABLE" | "INVALID_MODEL_REPLY" | "TIMEOUT" | "UNEXPECTED" | null;
-};
-
+export type ReviewStoryJob = ApiReviewStoryJob;
 // A finished story: only a completed job has content.
-export type ReviewStory = ReviewStoryJob & {
-  status: "COMPLETED";
-  finished_at: string;
-  error_code: null;
-  content: StoryContent;
-  quotes: StoryQuote[];
-};
+export type ReviewStory = ReviewStoryResponse;
 
 export type StorySlide =
   | {
