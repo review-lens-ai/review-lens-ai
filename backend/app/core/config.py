@@ -26,7 +26,15 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"  # comma-separated
     app_env: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
-    max_reviews_per_run: int = 1000
+    # Reviews a target's first ingestion may collect: 500 costs 26 SerpApi searches.
+    # Keep it under about 900 (46 searches): SerpApi allows 50 searches an hour.
+    max_reviews_per_run: int = 500
+    # New reviews one refresh may collect (S3-009): 100 costs about 6 searches.
+    refresh_max_reviews: int = 100
+    # Hard limit on SerpApi searches in one refresh, whatever it finds, so one
+    # refresh can never spend more than this. A first ingestion is bounded by
+    # max_reviews_per_run instead.
+    max_searches_per_run: int = 15
 
     # Q&A (S2-010). qa_model is an OpenRouter model id, e.g. "provider/model-name".
     qa_model: str | None = None
