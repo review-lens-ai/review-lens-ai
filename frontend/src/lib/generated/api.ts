@@ -79,6 +79,7 @@ export interface AnswerResponse {
   status: AnswerStatus;
   answer: string;
   evidence: EvidenceReview[];
+  matching_review_ids?: string[];
   context: AnswerContext;
   steps?: ToolStep[];
   refusal_reason?: RefusalReason | null;
@@ -301,6 +302,7 @@ export type ListTargetReviewsParams = {
    */
   offset?: number;
   around?: string | null;
+  ids?: string[] | null;
   min_rating?: number | null;
   max_rating?: number | null;
   start_date?: string | null;
@@ -945,6 +947,14 @@ export const getListTargetReviewsUrl = (targetId: string,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["ids"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -963,6 +973,11 @@ export const getListTargetReviewsUrl = (targetId: string,
  * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
  * keep only the matching reviews. total then counts the matches, so pages and
  * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
  *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
@@ -1032,6 +1047,11 @@ export type ListTargetReviewsQueryError = ErrorType<ErrorResponse>
  * keep only the matching reviews. total then counts the matches, so pages and
  * "12 of 739" follow the filter. No filter returns every review, as before.
  *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
  * not in this target, or does not match the filter, is a 404 too.
@@ -1063,6 +1083,11 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
  * keep only the matching reviews. total then counts the matches, so pages and
  * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
  *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
@@ -1096,6 +1121,11 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * keep only the matching reviews. total then counts the matches, so pages and
  * "12 of 739" follow the filter. No filter returns every review, as before.
  *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
  * not in this target, or does not match the filter, is a 404 too.
@@ -1121,6 +1151,11 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
  * keep only the matching reviews. total then counts the matches, so pages and
  * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
  *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
