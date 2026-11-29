@@ -29,8 +29,16 @@ from app.core.errors import NotFoundError
 from app.repositories.targets import TargetRepository
 
 # analysis_targets: the place and what the provider said about it, so a refresh
-# of the copy goes straight to the same place.
-TARGET_COPIED = ("platform", "source_url", "source_place_id", "source_metadata")
+# of the copy goes straight to the same place. The older-review cursor too: the
+# copy has the same reviews, so its refresh continues where the original stopped.
+TARGET_COPIED = (
+    "platform",
+    "source_url",
+    "source_place_id",
+    "source_metadata",
+    "older_page_token",
+    "all_reviews_collected",
+)
 # Set for the copy: a new id, the owner, the new name, is_copy, and new timestamps.
 TARGET_SKIPPED = ("id", "owner_id", "name", "is_copy", "created_at", "updated_at")
 
@@ -43,6 +51,7 @@ RUN_COPIED = (
     "reviews_ingested",
     "reviews_rejected",
     "reviews_duplicate",
+    "reviews_updated",
     "error_code",
     "source_metadata",
 )
