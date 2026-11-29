@@ -103,11 +103,12 @@ class SerpApiReviewSource:
         A refresh (S3-009, known_review_ids = every review_id the target has seen)
         does two things in one run:
         1. New reviews: read from the top until a page on which every review is
-           already known (caught_up). A page that mixes new and known reviews
-           does not count: that one extra page is a margin for reviews Google
+           already known (caught_up), however many there are: they do not count
+           toward max_reviews. A page that mixes new and known reviews does not
+           end this step: that one extra page is a margin for reviews Google
            publishes late or out of date order.
         2. Older reviews: jump to older_page_token, where the deepest earlier run
-           stopped, and keep reading until the cap. If SerpApi refuses that token,
+           stopped, and keep reading until max_reviews new ones. If SerpApi refuses that token,
            or there is none, walk on down from the top instead (resume_rejected).
            If all_collected, there is nothing older and the run ends (CAUGHT_UP).
 
@@ -124,6 +125,10 @@ class SerpApiReviewSource:
         refresh = bool(seen)
         pages: list[RawPage] = []
         fetched = new = searches = 0
+        # New reviews that count toward max_reviews. A refresh counts only those
+        # read after it caught up: the new reviews above the known ones are all
+        # read, or the ones the cap left out would never be fetched.
+        counted = 0
         token: str | None = None
         stopped: StopReason | None = None
         caught_up = resumed = resume_rejected = False
@@ -133,7 +138,7 @@ class SerpApiReviewSource:
         resuming = False  # the next request is the jump to older_page_token
 
         while stopped is None:
-            if new >= max_reviews:
+            if counted >= max_reviews:
                 stopped = StopReason.CAP_REACHED
                 break
             if max_searches is not None and searches >= max_searches:
@@ -148,7 +153,7 @@ class SerpApiReviewSource:
             if token:
                 # SerpApi refuses `num` on the first page.
                 params["next_page_token"] = token
-                params["num"] = min(PAGE_SIZE, max_reviews - new)
+                params["num"] = min(PAGE_SIZE, max_reviews - counted)
             try:
                 payload = self._get_page(params)
             except ReviewFetchError as error:
@@ -186,6 +191,8 @@ class SerpApiReviewSource:
             pages.append(RawPage(len(pages) + 1, payload, next_token))
             fetched += len(reviews)
             new += page_new
+            if not refresh or caught_up:
+                counted += page_new
             if caught_up:
                 older_pages += 1
             resuming = False
@@ -282,10 +289,14 @@ def _json_object(response: httpx.Response) -> dict | None:
     return body if isinstance(body, dict) else None
 
 
-_END_OF_REVIEWS = (
-    StopReason.NO_MORE_PAGES,
+# Only these mean the place has no older reviews. An empty page or a repeated
+# token can be a SerpApi glitch: the next run retries from the last page read.
+_END_OF_REVIEWS = (StopReason.NO_MORE_PAGES, StopReason.NO_RESULTS)
+_INTERRUPTED = (
+    StopReason.CAP_REACHED,
+    StopReason.SEARCH_LIMIT,
     StopReason.EMPTY_PAGE,
-    StopReason.NO_RESULTS,
+    StopReason.REPEATED_TOKEN,
 )
 
 
@@ -309,7 +320,7 @@ def _older_cursor(
         return OlderCursor(page_token=None, all_collected=True)
     if refresh and older_pages == 0:
         return None
-    if stopped in (StopReason.CAP_REACHED, StopReason.SEARCH_LIMIT) and pages:
+    if stopped in _INTERRUPTED and pages:
         return OlderCursor(page_token=pages[-1].next_page_token, all_collected=False)
     return OlderCursor(page_token=None, all_collected=False)
 

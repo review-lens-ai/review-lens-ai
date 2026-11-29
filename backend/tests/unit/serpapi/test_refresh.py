@@ -103,7 +103,8 @@ def test_a_refresh_gets_new_reviews_first_then_older_ones():
 
     new_ids = set(fetched_ids(result)) - known
     assert {f"new-{i}" for i in range(4)} <= new_ids
-    assert result.new_reviews == 100 == len(new_ids)
+    # The 4 new reviews do not count toward the cap: 100 older ones follow them.
+    assert result.new_reviews == 104 == len(new_ids)
     assert result.caught_up is True and result.resumed_older is True
     assert result.stopped_because == StopReason.CAP_REACHED
 
@@ -155,15 +156,32 @@ def test_once_every_review_is_collected_a_refresh_only_checks_for_new_ones():
     assert result.older_cursor is None  # nothing to change
 
 
-def test_more_new_reviews_than_the_cap_leave_the_older_cursor_alone():
+def test_more_new_reviews_than_the_cap_are_all_read():
+    # 120 new reviews, cap 100: stopping at 100 would leave 20 that no later
+    # refresh reaches, since it would see the top as known and jump past them.
     place = FakePlace(500)
     known = place.ids(0, 100)
     place.post_new_reviews(120)
 
     result = fetch(place, known_review_ids=known, older_page_token="offset-100")
 
-    assert result.caught_up is False
+    assert {f"new-{i}" for i in range(120)} <= set(fetched_ids(result))
+    assert result.caught_up is True
+    assert result.new_reviews == 220  # every new one, then 100 older
     assert result.stopped_because == StopReason.CAP_REACHED
+
+
+def test_a_search_limit_among_the_new_reviews_leaves_the_older_cursor_alone():
+    place = FakePlace(500)
+    known = place.ids(0, 100)
+    place.post_new_reviews(120)
+
+    result = fetch(
+        place, known_review_ids=known, older_page_token="offset-100", max_searches=3
+    )
+
+    assert result.caught_up is False
+    assert result.stopped_because == StopReason.SEARCH_LIMIT
     assert result.older_cursor is None  # it never got past the new reviews
 
 
@@ -194,6 +212,18 @@ def test_an_empty_answer_to_the_saved_token_also_walks_down():
     assert result.resume_rejected is True
     assert result.new_reviews == 100
     assert result.older_cursor.all_collected is False
+
+
+def test_an_empty_page_is_retried_not_taken_as_the_end():
+    # The page after offset 120 comes back empty (a glitch): 380 reviews remain.
+    place = FakePlace(500, empty_tokens={"offset-120"})
+
+    result = fetch(
+        place, known_review_ids=place.ids(0, 100), older_page_token="offset-100"
+    )
+
+    assert result.stopped_because == StopReason.EMPTY_PAGE
+    assert result.older_cursor == OlderCursor("offset-120", all_collected=False)
 
 
 def test_the_search_limit_stops_a_walk_and_saves_how_far_it_got():
@@ -233,3 +263,6 @@ def test_tokens_that_loop_back_stop_the_fetch():
 
     assert result.searches_used == 3
     assert result.stopped_because == StopReason.REPEATED_TOKEN
+    # Not the end, and the cursor is kept: the next run continues from there
+    # instead of walking down from the top again.
+    assert result.older_cursor == OlderCursor("A", all_collected=False)

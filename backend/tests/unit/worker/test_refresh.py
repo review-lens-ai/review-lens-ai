@@ -93,3 +93,54 @@ def _source_answering(handler):
     return lambda: SerpApiReviewSource(
         API_KEY, httpx.Client(transport=httpx.MockTransport(handler))
     )
+
+
+def test_a_first_run_uses_the_first_cap_and_no_search_limit(log):
+    # 30 reviews take 2 searches; the 1-search limit is for refreshes only.
+    pipeline, google = make_pipeline(
+        log, max_reviews=30, refresh_max_reviews=5, max_searches=1
+    )
+
+    process_next_run(pipeline)
+
+    assert google.searches == 2
+    assert pipeline.runs.metadata["max_reviews"] == 30
+    assert pipeline.runs.metadata["stopped_because"] == "CAP_REACHED"
+
+
+def test_a_refresh_uses_the_refresh_cap_and_the_search_limit(log):
+    # Page 1 is all known and there is no saved cursor, so the refresh walks on
+    # down; the 1-search limit stops it after page 1.
+    reviews = FakeReviews(log, seen=PAGE_1_IDS)
+    targets = FakeTargets(log, place_id="known")
+    pipeline, google = make_pipeline(
+        log,
+        reviews=reviews,
+        targets=targets,
+        max_reviews=30,
+        refresh_max_reviews=5,
+        max_searches=1,
+    )
+
+    process_next_run(pipeline)
+
+    assert google.searches == 1
+    assert pipeline.runs.metadata["max_reviews"] == 5
+    assert pipeline.runs.metadata["stopped_because"] == "SEARCH_LIMIT"
+
+
+def test_a_run_that_saves_nothing_leaves_the_cursor_alone(log):
+    # Only rating-only reviews and no next page: every record is rejected, so the
+    # run ends FAILED, and a failed run never moves the cursor.
+    rating_only = [r for r in PAGE_1["reviews"] if not r.get("snippet")]
+    page = {**PAGE_1, "reviews": rating_only, "serpapi_pagination": {}}
+    pipeline, _ = make_pipeline(
+        log,
+        targets=FakeTargets(log, place_id="known"),
+        open_source=_source_answering(lambda request: httpx.Response(200, json=page)),
+    )
+
+    process_next_run(pipeline)
+
+    assert pipeline.runs.result[:2] == ("SUCCEEDED", 0)  # mark_succeeded: FAILED
+    assert pipeline.targets.saved_cursor is None
