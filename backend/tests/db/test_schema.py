@@ -463,6 +463,37 @@ def test_one_owner_cannot_add_the_same_place_twice(conn, make_user):
         conn.execute(place, (second,))
 
 
+def test_a_save_as_copy_may_share_its_original_place_but_a_link_may_not(
+    conn, make_user
+):
+    # S3-003: a copy (is_copy) is a separate analysis of the same place.
+    owner = make_user()
+    original, copy, again = (
+        _target(conn, owner),
+        _target(conn, owner),
+        _target(conn, owner),
+    )
+    place = (
+        "update public.analysis_targets set source_place_id = '0x1:0x2' where id = %s"
+    )
+    conn.execute(place, (original,))
+    conn.execute(
+        "update public.analysis_targets set is_copy = true where id = %s", (copy,)
+    )
+
+    conn.execute(place, (copy,))
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        conn.execute(place, (again,))  # the same place added again from a link
+
+
+def test_new_targets_are_not_copies(conn, make_user):
+    target = _target(conn, make_user())
+    row = conn.execute(
+        "select is_copy from public.analysis_targets where id = %s", (target,)
+    ).fetchone()
+    assert row["is_copy"] is False
+
+
 def test_targets_without_a_place_id_never_count_as_duplicates(conn, make_user):
     owner = make_user()
     _target(conn, owner)

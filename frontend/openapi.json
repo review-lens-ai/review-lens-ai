@@ -365,7 +365,7 @@
           "targets"
         ],
         "summary": "List Target Reviews",
-        "description": "S1-022: one page of a target's saved reviews, through its owner only.\nAnother user's target is a 404, indistinguishable from one that does not exist.\n\nS3-016: min_rating, max_rating, start_date and end_date (see review_filter)\nkeep only the matching reviews. total then counts the matches, so pages and\n\"12 of 739\" follow the filter. No filter returns every review, as before.\n\naround: the id of one review. The page that holds it is returned (offset is\nignored), so a link to a review can open on the right page. A review that is\nnot in this target, or does not match the filter, is a 404 too.\n\nKnown limits, accepted for now:\n- items and total are two queries. A run that commits between them makes\n  total count reviews the page did not see.\n- A run that finishes while someone pages shifts the rows, so the next page\n  can repeat a few reviews. The UI goes back to page 1 when a run finishes.\n- Future: one repository method that checks the owner once and returns\n  (rows, total) would save a round trip and could read both in one snapshot.",
+        "description": "S1-022: one page of a target's saved reviews, through its owner only.\nAnother user's target is a 404, indistinguishable from one that does not exist.\n\nS3-016: min_rating, max_rating, start_date and end_date (see review_filter)\nkeep only the matching reviews. total then counts the matches, so pages and\n\"12 of 739\" follow the filter. No filter returns every review, as before.\n\nS3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those\nreviews, e.g. an answer's matching_review_ids. An id that is not one of this\ntarget's reviews matches nothing, so another target's or user's review never\ncomes back; total counts only the ones found.\n\naround: the id of one review. The page that holds it is returned (offset is\nignored), so a link to a review can open on the right page. A review that is\nnot in this target, or does not match the filter, is a 404 too.\n\nKnown limits, accepted for now:\n- items and total are two queries. A run that commits between them makes\n  total count reviews the page did not see.\n- A run that finishes while someone pages shifts the rows, so the next page\n  can repeat a few reviews. The UI goes back to page 1 when a run finishes.\n- Future: one repository method that checks the owner once and returns\n  (rows, total) would save a round trip and could read both in one snapshot.",
         "operationId": "list_target_reviews",
         "security": [
           {
@@ -422,6 +422,27 @@
                 }
               ],
               "title": "Around"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
             }
           },
           {
@@ -588,6 +609,85 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReviewSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/targets/{target_id}/copy": {
+      "post": {
+        "tags": [
+          "targets"
+        ],
+        "summary": "Copy Target",
+        "description": "S3-003 Save As: copy one of your own targets into a new, separate one with\nits current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is\na 422; another user's target is a 404, the same as a missing one. Either way\nnothing is created.",
+        "operationId": "copy_target",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetCopy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetResponse"
                 }
               }
             }
@@ -1096,6 +1196,14 @@
             },
             "type": "array",
             "title": "Evidence"
+          },
+          "matching_review_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Matching Review Ids"
           },
           "context": {
             "$ref": "#/components/schemas/AnswerContext"
@@ -1710,6 +1818,20 @@
         ],
         "title": "SkippedReason",
         "description": "How many of a run's records were skipped for one reason (S2-007)."
+      },
+      "TargetCopy": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TargetCopy",
+        "description": "S3-003: Save As takes only the copy's name (S3-BR-005). The copy keeps the\noriginal's place and reviews, so any other key, such as source_url or\nowner_id, is ignored."
       },
       "TargetCreate": {
         "properties": {

@@ -9,6 +9,9 @@ Rules:
   label no tool handed out is dropped, duplicates are removed, and the list is
   capped at MAX_CITATIONS. Review text always comes from the database, never from
   the model.
+- MATCHING REVIEWS (S3-014): a grounded answer also lists the ids of every review
+  the tools showed the model, not only the cited ones, so the user can inspect the
+  larger set the answer drew on. Refusals list none.
 - NO UNGROUNDED ANSWERS: an ANSWERED reply with no valid citation, or with no
   text, becomes INSUFFICIENT_EVIDENCE with a fixed message (S2-BR-010, S2-BR-011).
 - REFUSALS: INSUFFICIENT_EVIDENCE and OUT_OF_SCOPE keep the model's explanation
@@ -234,11 +237,13 @@ def _respond(
     evidence: list[EvidenceReview] | None = None,
     refusal_reason: RefusalReason | None = None,
     suggestions: list[str] | None = None,
+    matching_review_ids: list[UUID] | None = None,
 ) -> AnswerResponse:
     return AnswerResponse(
         status=status,
         answer=answer,
         evidence=evidence or [],
+        matching_review_ids=matching_review_ids or [],
         steps=list(record.steps),
         context=context_summary(bundle, record),
         refusal_reason=refusal_reason,
@@ -342,6 +347,20 @@ def insufficient_answer(bundle: ContextBundle, record: LoopRecord) -> AnswerResp
     )
 
 
+def matching_reviews(labels: LabelBook, record: LoopRecord) -> list[UUID]:
+    """S3-014: the reviews behind a grounded answer: every review the tools showed
+    the model for this question, in the order it first saw them (label order).
+
+    They are already known to be the active target's: a tool result with a review
+    of any other target stops the question (ToolScopeError), so nothing outside it
+    reaches shown_review_ids. Ids only; the UI loads the reviews themselves."""
+    shown = record.shown_review_ids
+    in_order = [review_id for review_id in labels.review_ids() if review_id in shown]
+    # Every shown review has a label today; keep any that ever does not, at the end.
+    rest = sorted(shown.difference(in_order), key=str)
+    return in_order + rest
+
+
 def cited_evidence(
     cited: list[str],
     bundle: ContextBundle,
@@ -402,7 +421,14 @@ def build_answer(
                 bundle.target_id,
             )
             return insufficient_answer(bundle, record)
-        return _respond(AnswerStatus.ANSWERED, text, bundle, record, evidence)
+        return _respond(
+            AnswerStatus.ANSWERED,
+            text,
+            bundle,
+            record,
+            evidence,
+            matching_review_ids=matching_reviews(labels, record),
+        )
 
     suggestions = clean_suggestions(submitted.suggestions)
     if submitted.status is ReplyStatus.INSUFFICIENT_EVIDENCE:

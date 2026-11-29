@@ -2,7 +2,7 @@
 // Try again buttons (#55). The whole page is rendered, and MSW plays the backend.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkippedReason } from "@/lib/generated/api";
-import type { IngestionRun } from "@/lib/ingestion-runs";
+import { type IngestionRun, runDetail } from "@/lib/ingestion-runs";
 import { REVIEWS_PAGE_SIZE } from "@/lib/reviews";
 import {
   act,
@@ -907,6 +907,16 @@ describe("reviews list", () => {
     await openWorkspace("Failed");
 
     expect(screen.queryByText("Ingested")).toBeNull();
+  });
+
+  it("a failed run with no saved reviews shows only the run detail, no stray count", async () => {
+    backendHas(failedRun);
+    backendHoldsReviews(0);
+
+    await openWorkspace("Failed");
+
+    // A count of 0 must not leak into the status line as the text "0".
+    expect(screen.getByText(/^Latest run failed/).textContent).toBe(runDetail(failedRun));
   });
 
   it("a failed page change keeps the page on screen and says so", async () => {

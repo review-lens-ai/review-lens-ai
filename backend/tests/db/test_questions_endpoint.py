@@ -172,3 +172,73 @@ def test_the_real_factory_makes_the_model_only_when_called():
 
     with pytest.raises(ModelUnavailableError):
         make_model()
+
+
+def test_a_grounded_answer_lists_the_reviews_it_was_shown(
+    api, conn, use_model, make_user, make_target, make_token
+):
+    # S3-014: the larger set behind the answer. Both reviews are shown, one is cited;
+    # every listed id is a stored review of this target.
+    owner = make_user()
+    target_id = make_target(owner)
+    use_model(
+        FakeChatModel(
+            call("search_reviews", order="newest", limit=10),
+            submit("ANSWERED", "Crust good, service slow.", cited=["R1"]),
+        )
+    )
+
+    body = ask(api, make_token, owner, target_id).json()
+
+    matching = body["matching_review_ids"]
+    assert len(matching) == body["context"]["reviews_considered"] == 2
+    assert body["evidence"][0]["id"] in matching
+    stored = conn.execute(
+        "select id::text, target_id::text from public.reviews where id = any(%s)",
+        (matching,),
+    ).fetchall()
+    assert {row["target_id"] for row in stored} == {target_id}
+    assert len(stored) == 2
+
+
+def test_a_review_the_tools_never_showed_is_not_listed(
+    api, conn, use_model, make_user, make_target, make_token
+):
+    owner = make_user()
+    target_id = make_target(owner)
+    use_model(
+        FakeChatModel(
+            call("search_reviews", keywords="crust"),  # finds one of the two
+            submit("ANSWERED", "People love the crust.", cited=["R1"]),
+        )
+    )
+
+    body = ask(api, make_token, owner, target_id).json()
+
+    [only] = body["matching_review_ids"]
+    text = conn.execute(
+        "select review_text from public.reviews where id = %s", (only,)
+    ).fetchone()["review_text"]
+    assert text == "The crust is perfect"
+
+
+def test_a_refusal_lists_no_matching_reviews(
+    api, use_model, make_user, make_target, make_token
+):
+    owner = make_user()
+    target_id = make_target(owner)
+    use_model(
+        FakeChatModel(
+            call("search_reviews", order="newest", limit=10),
+            submit(
+                "OUT_OF_SCOPE",
+                "I can only answer about these reviews.",
+                refusal_reason="GENERAL_KNOWLEDGE",
+            ),
+        )
+    )
+
+    body = ask(api, make_token, owner, target_id).json()
+
+    assert body["status"] == "OUT_OF_SCOPE"
+    assert body["matching_review_ids"] == []
