@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense, useEffect, useId, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import {
   ArrowLeftIcon,
   CircleAlertIcon,
@@ -13,9 +14,11 @@ import {
   MessageSquareTextIcon,
   RefreshCwIcon,
   SearchXIcon,
+  Trash2Icon,
   TriangleAlertIcon,
   XIcon,
 } from "lucide-react";
+import { ConfirmDialog } from "@/app/_components/confirm-dialog";
 import { EmptyState } from "@/app/_components/empty-state";
 import { PlatformBadge } from "@/app/_components/platform-badge";
 import { ReviewCard } from "@/app/_components/review-card";
@@ -28,6 +31,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/app/_components/ui/t
 import { errorMessage, isNotFound, isUnauthorized } from "@/lib/api";
 import { APP_TITLE } from "@/lib/app-title";
 import { type SkippedReason, useGetTarget } from "@/lib/generated/api";
+import { useDeleteTarget } from "@/lib/hooks/use-delete-target";
 import { useLatestRun } from "@/lib/hooks/use-latest-run";
 import { useReviews } from "@/lib/hooks/use-reviews";
 import {
@@ -40,9 +44,13 @@ import {
   skipReasonLabel,
   type IngestionRun,
 } from "@/lib/ingestion-runs";
-import { REVIEWS_PAGE_SIZE, type Review } from "@/lib/reviews";
+import { hasFilters, type ReviewFilters as ReviewFilterChoice } from "@/lib/review-filters";
+import { persistedReviewsLabel, REVIEWS_PAGE_SIZE, type Review } from "@/lib/reviews";
 import { platformLabel, shortSource, type Target } from "@/lib/targets";
+import { ExportMenu } from "./_components/export-menu";
+import { ReviewFilters } from "./_components/review-filters";
 import { ReviewQaPanel } from "./_components/review-qa-panel";
+import { TargetNameEditor } from "./_components/target-name-editor";
 
 // S2-009: the header button that opens and closes the docked Q&A panel.
 type QaToggle = { open: boolean; panelId: string; buttonId: string; onToggle: () => void };
@@ -134,6 +142,9 @@ function TargetWorkspace({
     latestRun: latest.loaded ? run : undefined,
     focusReviewId,
   });
+  // Every review saved for the target (whatever the filters), or null while they load.
+  // A never-ingested target has none to wait for.
+  const savedReviews = everIngested && reviews.reviews === null ? null : reviews.datasetTotal;
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(null);
   // S2-009: a question came back NOT_FOUND, so the target is gone or not this user's.
   const [qaNotFound, setQaNotFound] = useState(false);
@@ -191,7 +202,7 @@ function TargetWorkspace({
     onStart: latest.start,
     starting: latest.starting,
     disabled: latest.starting || isActive(latestStatus),
-    refresh: reviews.total > 0 || latestStatus === "COMPLETED" || latestStatus === "PARTIAL",
+    refresh: (savedReviews ?? 0) > 0 || latestStatus === "COMPLETED" || latestStatus === "PARTIAL",
   };
 
   // A never-ingested target opens on Ingestion, the first step of the flow (§1);
@@ -215,8 +226,7 @@ function TargetWorkspace({
       <TargetContextHeader
         target={target}
         run={run}
-        reviewsKept={reviews.total}
-        reviewTotal={reviews.reviews === null ? null : reviews.total}
+        reviewTotal={savedReviews}
         ingest={ingest}
         qa={qa}
       />
@@ -225,7 +235,7 @@ function TargetWorkspace({
         <RunFailedBanner
           run={run}
           reasons={skippedReasons}
-          reviewsKept={reviews.total}
+          reviewsKept={savedReviews ?? 0}
           ingest={ingest}
         />
       )}
@@ -233,11 +243,7 @@ function TargetWorkspace({
         <Alert className="border-success/30 bg-success/10">
           <CircleCheckIcon aria-hidden="true" className="text-success" />
           <AlertTitle className="flex items-center justify-between gap-2 font-normal">
-            {completedMessage(
-              run,
-              platformLabel(target.platform),
-              reviews.reviews === null ? null : reviews.total,
-            )}
+            {completedMessage(run, platformLabel(target.platform), savedReviews)}
             <button
               type="button"
               aria-label="Dismiss"
@@ -254,11 +260,7 @@ function TargetWorkspace({
         <Alert className="border-warning/30 bg-warning/10">
           <TriangleAlertIcon aria-hidden="true" className="text-warning" />
           <AlertTitle className="flex items-center justify-between gap-2 font-normal">
-            {partialMessage(
-              run,
-              platformLabel(target.platform),
-              reviews.reviews === null ? null : reviews.total,
-            )}
+            {partialMessage(run, platformLabel(target.platform), savedReviews)}
             <button
               type="button"
               aria-label="Dismiss"
@@ -301,7 +303,8 @@ function TargetWorkspace({
         >
           <ReviewQaPanel
             target={target}
-            reviewTotal={everIngested && reviews.reviews === null ? null : reviews.total}
+            open={qaOpen}
+            reviewTotal={savedReviews}
             onNotFound={() => setQaNotFound(true)}
             onClose={closeQa}
           />
@@ -333,7 +336,10 @@ function TargetWorkspace({
               <ReviewsPanel
                 everIngested={everIngested}
                 reviews={reviews.reviews}
-                total={reviews.total}
+                matchingTotal={reviews.matchingTotal}
+                datasetTotal={reviews.datasetTotal}
+                filters={reviews.filters}
+                onApplyFilters={reviews.applyFilters}
                 page={reviews.page}
                 failed={reviews.failed}
                 pageLoading={reviews.pageLoading}
@@ -376,15 +382,13 @@ function useActiveTargetTitle(targetName: string | undefined) {
 function TargetContextHeader({
   target,
   run,
-  reviewsKept,
   reviewTotal,
   ingest,
   qa,
 }: {
   target: Target;
   run: IngestionRun | null;
-  reviewsKept: number;
-  // Every review the target has, or null until the reviews have loaded (S3-010).
+  // Saved reviews, or null while they load (the delete dialog then leaves the count out).
   reviewTotal: number | null;
   ingest: IngestAction;
   qa: QaToggle;
@@ -403,7 +407,7 @@ function TargetContextHeader({
               Switch target
             </Link>
           </div>
-          <h1 className="text-3xl font-semibold tracking-tight">{target.name}</h1>
+          <TargetNameEditor target={target} />
           <div className="flex flex-wrap items-center gap-3">
             <PlatformBadge platform={target.platform} />
             <a
@@ -436,6 +440,8 @@ function TargetContextHeader({
             {qa.open ? "Back to all reviews" : "Ask about reviews"}
           </Button>
           <IngestButton ingest={ingest} />
+          <ExportMenu targetId={target.id} hasReviews={(reviewTotal ?? 0) > 0} />
+          <DeleteTargetButton target={target} reviewTotal={reviewTotal} />
         </div>
       </div>
 
@@ -448,13 +454,83 @@ function TargetContextHeader({
         <span>
           {runDetail(run, reviewTotal)}
           {run?.status === "FAILED" &&
-            reviewsKept > 0 &&
-            ` · Showing ${reviewCount(reviewsKept)} from earlier runs`}
+            !!reviewTotal &&
+            ` · Showing ${reviewCount(reviewTotal)} from earlier runs`}
         </span>
       </div>
 
       {/* With the Q&A panel open, the tabs sit above their own column instead. */}
       {!qa.open && <WorkspaceTabs />}
+    </div>
+  );
+}
+
+// S3-005: delete this target after the user confirms. On success the page moves to the
+// target list (replace, so Back does not return to a target that no longer exists).
+function DeleteTargetButton({
+  target,
+  reviewTotal,
+}: {
+  target: Target;
+  reviewTotal: number | null;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const onDeleted = useCallback(() => {
+    toast.success("Analysis deleted.");
+    router.replace("/targets");
+  }, [router]);
+  const { deleteTarget, deleting, error, reset } = useDeleteTarget(target.id, { onDeleted });
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => {
+          reset();
+          setOpen(true);
+        }}
+        className="text-destructive hover:text-destructive"
+      >
+        <Trash2Icon aria-hidden="true" />
+        Delete Analysis
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={
+          <>
+            Delete <em>{target.name}</em>?
+          </>
+        }
+        description="Permanently delete this analysis and its saved data. This cannot be undone."
+        confirmLabel="Delete Analysis"
+        pendingLabel="Deleting…"
+        pending={deleting}
+        error={error}
+        onConfirm={deleteTarget}
+      >
+        <DeletedDataList target={target} reviewTotal={reviewTotal} />
+      </ConfirmDialog>
+    </>
+  );
+}
+
+// S3-005: what deleting removes (docs/architecture/target-deletion.md), including the
+// saved Q&A history (S3-006), which is deleted with the analysis.
+function DeletedDataList({ target, reviewTotal }: { target: Target; reviewTotal: number | null }) {
+  const reviews = persistedReviewsLabel(reviewTotal);
+
+  return (
+    <div className="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+      <p className="font-medium">This will permanently remove</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        <li>Analysis: {target.name}</li>
+        <li>Saved source URL</li>
+        {reviews && <li>{reviews}</li>}
+        <li>Q&amp;A history</li>
+        <li>Ingestion summary</li>
+      </ul>
     </div>
   );
 }
@@ -647,7 +723,10 @@ function IngestionPanel({
 function ReviewsPanel({
   everIngested,
   reviews,
-  total,
+  matchingTotal,
+  datasetTotal,
+  filters,
+  onApplyFilters,
   page,
   failed,
   pageLoading,
@@ -657,16 +736,22 @@ function ReviewsPanel({
 }: {
   everIngested: boolean;
   reviews: Review[] | null;
-  total: number;
+  // The reviews matching the filters (all when none), and every saved review.
+  matchingTotal: number;
+  datasetTotal: number;
+  filters: ReviewFilterChoice;
+  onApplyFilters: (filters: ReviewFilterChoice) => Promise<boolean>;
   page: number;
   failed: boolean;
   pageLoading: boolean;
   pageFailed: boolean;
-  onPage: (page: number) => Promise<void>;
+  onPage: (page: number) => Promise<boolean>;
   highlightId: string | null;
 }) {
   const firstReviewRef = useRef<HTMLDivElement>(null);
-  if (!everIngested || (reviews !== null && total === 0)) {
+  const filtered = hasFilters(filters);
+  // No saved reviews at all. A filter that matches nothing is not this (S3-016).
+  if (!everIngested || (reviews !== null && datasetTotal === 0)) {
     return (
       // The one Ingest button lives in the header above, so this only points to it.
       <EmptyState
@@ -697,10 +782,25 @@ function ReviewsPanel({
   }
 
   // e.g. "Showing 13–24 of 60": the range is this page, the total is every review.
+  // Filtered: "Showing 1–12 of 37 matching reviews (739 in all)".
   const first = page * REVIEWS_PAGE_SIZE + 1;
   const last = page * REVIEWS_PAGE_SIZE + reviews.length;
   const hasPrevious = page > 0;
-  const hasNext = last < total;
+  const hasNext = last < matchingTotal;
+  const filterBar = <ReviewFilters applied={filters} onApply={onApplyFilters} busy={pageLoading} />;
+
+  if (filtered && matchingTotal === 0) {
+    return (
+      <section className="flex flex-col gap-4">
+        <h2 className="text-xl font-semibold">Reviews</h2>
+        {filterBar}
+        <EmptyState
+          icon={<SearchXIcon />}
+          message={`No reviews match these filters. All ${reviewCount(datasetTotal)} are still saved; change or clear the filters to see them.`}
+        />
+      </section>
+    );
+  }
 
   // Next/Previous: once the new page is on screen, jump to its first review so it is
   // clear the page changed (the buttons sit far below the list).
@@ -716,11 +816,24 @@ function ReviewsPanel({
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xl font-semibold">Reviews</h2>
+        <div className="flex flex-col gap-1">
+          <h2 className="text-xl font-semibold">Reviews</h2>
+          {/* S3-015: say plainly what the list holds and in what order: the complete
+              saved dataset, or (S3-016) only the reviews matching the filters. Each card
+              shows its own rating, text and date. */}
+          <p className="text-sm text-muted-foreground">
+            {filtered
+              ? "Only reviews that match your filters · newest first"
+              : `All ${reviewCount(datasetTotal)} saved for this target · newest first`}
+          </p>
+        </div>
         <p className="text-sm text-muted-foreground">
-          Showing {first}–{last} of {total}
+          {filtered
+            ? `Showing ${first}–${last} of ${matchingTotal} matching (${datasetTotal} in all)`
+            : `Showing ${first}–${last} of ${matchingTotal}`}
         </p>
       </div>
+      {filterBar}
       <div
         ref={firstReviewRef}
         className="grid scroll-mt-4 items-start gap-4 @xl:grid-cols-2 @4xl:grid-cols-3"

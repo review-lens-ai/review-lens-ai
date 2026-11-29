@@ -79,6 +79,7 @@ export interface AnswerResponse {
   status: AnswerStatus;
   answer: string;
   evidence: EvidenceReview[];
+  matching_review_ids?: string[];
   context: AnswerContext;
   steps?: ToolStep[];
   refusal_reason?: RefusalReason | null;
@@ -181,6 +182,28 @@ export interface QuestionCreate {
 }
 
 /**
+ * S3-006: one saved question and the response the user saw, evidence read
+ * back from the target's reviews (QuestionRepository.list_for_target).
+ */
+export interface QuestionResponse {
+  id: string;
+  question: string;
+  created_at: string;
+  response: AnswerResponse;
+}
+
+/**
+ * One page of a target's Q&A history, oldest first. offset counts back from
+ * the newest question, so offset 0 is the latest `limit` questions.
+ */
+export interface QuestionList {
+  items: QuestionResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/**
  * How many of the target's reviews have one star rating (S2-008).
  */
 export interface RatingCount {
@@ -224,6 +247,15 @@ export interface ReviewSummary {
 }
 
 /**
+ * S3-003: Save As takes only the copy's name (S3-BR-005). The copy keeps the
+ * original's place and reviews, so any other key, such as source_url or
+ * owner_id, is ignored.
+ */
+export interface TargetCopy {
+  name: string;
+}
+
+/**
  * What a client may send when creating a target.
  *
  * There is deliberately NO owner_id / user_id field: ownership comes only from
@@ -262,6 +294,14 @@ export interface TargetList {
   items: TargetResponse[];
 }
 
+/**
+ * S3-002: the only thing a rename may change is the name (S3-BR-002). Any
+ * other key, such as source_url or owner_id, is ignored.
+ */
+export interface TargetRename {
+  name: string;
+}
+
 export type ListTargetReviewsParams = {
   /**
    * @minimum 1
@@ -274,6 +314,25 @@ export type ListTargetReviewsParams = {
    */
   offset?: number;
   around?: string | null;
+  ids?: string[] | null;
+  min_rating?: number | null;
+  max_rating?: number | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  timezone?: string | null;
+};
+
+export type ListQuestionsParams = {
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 100000
+   */
+  offset?: number;
 };
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -800,11 +859,114 @@ export const useDeleteTarget = <TError = ErrorType<ErrorResponse>,
       return useMutation(getDeleteTargetMutationOptions(options), queryClient);
     }
 
+export const getRenameTargetUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}`
+}
+
+/**
+ * S3-002: rename one of your own targets. Only the name changes; the source
+ * URL, reviews and Q&A stay (S3-BR-002). A bad name is a 422; another user's
+ * target is a 404, the same as a missing one (S3-BR-004).
+ * @summary Rename Target
+ */
+export const renameTarget = async (targetId: string,
+    targetRename: TargetRename, options?: Parameters<typeof apiFetch>[1]): Promise<TargetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<TargetResponse>(getRenameTargetUrl(targetId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(targetRename)
+  }
+);}
+
+
+
+
+
+export const getRenameTargetMutationKey = () => ['renameTarget'] as const;
+
+export const getRenameTargetMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameTarget>>, TError,RenameTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renameTarget>>, TError,RenameTargetMutationVariables, TContext> => {
+
+const mutationKey = getRenameTargetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renameTarget>>, RenameTargetMutationVariables> = (props) => {
+          const {targetId,data} = props ?? {};
+
+          return  renameTarget(targetId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenameTargetMutationResult = NonNullable<Awaited<ReturnType<typeof renameTarget>>>
+    export type RenameTargetMutationBody = TargetRename
+    export type RenameTargetMutationError = ErrorType<ErrorResponse>
+    export type RenameTargetMutationVariables = {targetId: string;data: TargetRename}
+
+    /**
+ * S3-002: rename one of your own targets. Only the name changes; the source
+ * URL, reviews and Q&A stay (S3-BR-002). A bad name is a 422; another user's
+ * target is a 404, the same as a missing one (S3-BR-004).
+ * @summary Rename Target
+ */
+export const useRenameTarget = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameTarget>>, TError,RenameTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renameTarget>>,
+        TError,
+        RenameTargetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenameTargetMutationOptions(options), queryClient);
+    }
+
 export const getListTargetReviewsUrl = (targetId: string,
     params?: ListTargetReviewsParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["ids"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -820,9 +982,18 @@ export const getListTargetReviewsUrl = (targetId: string,
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -884,9 +1055,18 @@ export type ListTargetReviewsQueryError = ErrorType<ErrorResponse>
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -912,9 +1092,18 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -940,9 +1129,18 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -962,9 +1160,18 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -1117,6 +1324,103 @@ export function useGetTargetSummary<TData = Awaited<ReturnType<typeof getTargetS
 
 
 
+
+export const getCopyTargetUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/copy`
+}
+
+/**
+ * S3-003 Save As: copy one of your own targets into a new, separate one with
+ * its current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is
+ * a 422; another user's target is a 404, the same as a missing one. Either way
+ * nothing is created.
+ * @summary Copy Target
+ */
+export const copyTarget = async (targetId: string,
+    targetCopy: TargetCopy, options?: Parameters<typeof apiFetch>[1]): Promise<TargetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<TargetResponse>(getCopyTargetUrl(targetId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(targetCopy)
+  }
+);}
+
+
+
+
+
+export const getCopyTargetMutationKey = () => ['copyTarget'] as const;
+
+export const getCopyTargetMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyTarget>>, TError,CopyTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof copyTarget>>, TError,CopyTargetMutationVariables, TContext> => {
+
+const mutationKey = getCopyTargetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof copyTarget>>, CopyTargetMutationVariables> = (props) => {
+          const {targetId,data} = props ?? {};
+
+          return  copyTarget(targetId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CopyTargetMutationResult = NonNullable<Awaited<ReturnType<typeof copyTarget>>>
+    export type CopyTargetMutationBody = TargetCopy
+    export type CopyTargetMutationError = ErrorType<ErrorResponse>
+    export type CopyTargetMutationVariables = {targetId: string;data: TargetCopy}
+
+    /**
+ * S3-003 Save As: copy one of your own targets into a new, separate one with
+ * its current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is
+ * a 422; another user's target is a 404, the same as a missing one. Either way
+ * nothing is created.
+ * @summary Copy Target
+ */
+export const useCopyTarget = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyTarget>>, TError,CopyTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof copyTarget>>,
+        TError,
+        CopyTargetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCopyTargetMutationOptions(options), queryClient);
+    }
 
 export const getStartIngestionRunUrl = (targetId: string,) => {
 
@@ -1339,7 +1643,8 @@ export const getAskQuestionUrl = (targetId: string,) => {
 
 /**
  * S2-009: ask one question about one of the user's targets. The answer is
- * built from that target's saved reviews only.
+ * built from that target's saved reviews only. S3-006: the answer is saved
+ * to the target's Q&A history before it is returned.
  * @summary Ask Question
  */
 export const askQuestion = async (targetId: string,
@@ -1408,7 +1713,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * S2-009: ask one question about one of the user's targets. The answer is
- * built from that target's saved reviews only.
+ * built from that target's saved reviews only. S3-006: the answer is saved
+ * to the target's Q&A history before it is returned.
  * @summary Ask Question
  */
 export const useAskQuestion = <TError = ErrorType<ErrorResponse>,
@@ -1420,6 +1726,233 @@ export const useAskQuestion = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getAskQuestionMutationOptions(options), queryClient);
+    }
+
+export const getListQuestionsUrl = (targetId: string,
+    params?: ListQuestionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/targets/${targetId}/questions?${stringifiedParams}` : `/api/v1/targets/${targetId}/questions`
+}
+
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export const listQuestions = async (targetId: string,
+    params?: ListQuestionsParams, options?: Parameters<typeof apiFetch>[1]): Promise<QuestionList> => {
+
+  return apiFetch<QuestionList>(getListQuestionsUrl(targetId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListQuestionsQueryKey = (targetId: string,
+    params?: ListQuestionsParams,) => {
+    return [
+    `/api/v1/targets/${targetId}/questions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListQuestionsQueryOptions = <TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListQuestionsQueryKey(targetId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listQuestions>>> = ({ signal }) => listQuestions(targetId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: targetId !== null && targetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListQuestionsQueryResult = NonNullable<Awaited<ReturnType<typeof listQuestions>>>
+export type ListQuestionsQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params: undefined |  ListQuestionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listQuestions>>,
+          TError,
+          Awaited<ReturnType<typeof listQuestions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listQuestions>>,
+          TError,
+          Awaited<ReturnType<typeof listQuestions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListQuestionsQueryOptions(targetId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getClearQuestionsUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/questions`
+}
+
+/**
+ * S3-006, S3-008: clear the target's Q&A history. The target, its runs and its
+ * reviews stay. Another user's target is a 404.
+ * @summary Clear Questions
+ */
+export const clearQuestions = async (targetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getClearQuestionsUrl(targetId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getClearQuestionsMutationKey = () => ['clearQuestions'] as const;
+
+export const getClearQuestionsMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearQuestions>>, TError,ClearQuestionsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof clearQuestions>>, TError,ClearQuestionsMutationVariables, TContext> => {
+
+const mutationKey = getClearQuestionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof clearQuestions>>, ClearQuestionsMutationVariables> = (props) => {
+          const {targetId} = props ?? {};
+
+          return  clearQuestions(targetId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ClearQuestionsMutationResult = NonNullable<Awaited<ReturnType<typeof clearQuestions>>>
+
+    export type ClearQuestionsMutationError = ErrorType<ErrorResponse>
+    export type ClearQuestionsMutationVariables = {targetId: string}
+
+    /**
+ * S3-006, S3-008: clear the target's Q&A history. The target, its runs and its
+ * reviews stay. Another user's target is a 404.
+ * @summary Clear Questions
+ */
+export const useClearQuestions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearQuestions>>, TError,ClearQuestionsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof clearQuestions>>,
+        TError,
+        ClearQuestionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getClearQuestionsMutationOptions(options), queryClient);
     }
 
 export const getHealthUrl = () => {
