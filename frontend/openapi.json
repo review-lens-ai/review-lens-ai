@@ -1503,7 +1503,7 @@
           "stories"
         ],
         "summary": "Retry Story",
-        "description": "Queue a failed story again. The worker keeps the steps that already\nfinished, so the model calls that worked are not paid for twice. Only a failed\nstory can be retried (409 otherwise).",
+        "description": "Queue a failed story again. The worker keeps the steps that already\nfinished, so the model calls that worked are not paid for twice. Only the\nnewest story can be retried, if it failed (409 otherwise).",
         "operationId": "retry_story",
         "security": [
           {
