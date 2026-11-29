@@ -646,6 +646,85 @@
         }
       }
     },
+    "/api/v1/targets/{target_id}/copy": {
+      "post": {
+        "tags": [
+          "targets"
+        ],
+        "summary": "Copy Target",
+        "description": "S3-003 Save As: copy one of your own targets into a new, separate one with\nits current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is\na 422; another user's target is a 404, the same as a missing one. Either way\nnothing is created.",
+        "operationId": "copy_target",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetCopy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/v1/targets/{target_id}/ingestion-runs": {
       "post": {
         "tags": [
@@ -1739,6 +1818,20 @@
         ],
         "title": "SkippedReason",
         "description": "How many of a run's records were skipped for one reason (S2-007)."
+      },
+      "TargetCopy": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TargetCopy",
+        "description": "S3-003: Save As takes only the copy's name (S3-BR-005). The copy keeps the\noriginal's place and reviews, so any other key, such as source_url or\nowner_id, is ignored."
       },
       "TargetCreate": {
         "properties": {

@@ -41,7 +41,7 @@ Rules the worker keeps:
 | Keep what we paid for | pages fetched before a provider failure are still saved |
 | The run's status matches the saved reviews | step 6, step 7 and NORMALIZATION's COMPLETED mark share one commit |
 | A retry skips finished work | `requeue` keeps the stage rows; a COMPLETED INGESTION is skipped, so normalizing again costs no searches. A failed stage restarts from its beginning, replacing that run's earlier raw pages |
-| No search spent on a duplicate place | the place id is resolved and saved (and committed) **before** the first search; if the owner already has a target for that place (`analysis_targets_owner_place_key`), the run fails with `SOURCE_UNREACHABLE` and no search is made |
+| No search spent on a duplicate place | the place id is resolved and saved (and committed) **before** the first search; if the owner already has a target for that place (`analysis_targets_owner_place_key`), the run fails with `SOURCE_UNREACHABLE` and no search is made. A Save As copy (S3-003) starts with its original's place id, so its runs skip the lookup and never clash |
 | Counts add up | reviews `bulk_insert` skips because an earlier run already saved them count as duplicates, so fetched = saved + rejected + duplicates |
 | Nothing internal leaks | only the `ErrorCode` is stored; the technical detail goes to the server log, scrubbed by `mark_failed` |
 | One bad run never stops the worker | each pass opens its own connection; an error is logged and the loop goes on |
