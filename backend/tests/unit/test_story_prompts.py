@@ -9,9 +9,13 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app.llm import ModelUnavailableError
+from app.schemas import stories as contract
+from app.services.stories import prompts
 from app.services.stories.prompts import (
-    MAX_OVERVIEW_LENGTH,
+    MAX_CITED,
+    MAX_PAIN_POINTS,
     MAX_PHASES,
+    MAX_SUMMARY_LENGTH,
     GroupPainPoints,
     NamePhases,
     PainPointFacts,
@@ -233,11 +237,9 @@ def test_a_cited_label_problem_can_be_corrected():
     "points",
     [
         [],
-        [POINT] * 7,
+        [POINT] * (MAX_PAIN_POINTS + 1),
         [{**POINT, "cited": []}],
-        [
-            {**POINT, "cited": [f"R{n}" for n in range(1, 7)]}  # 6 different labels
-        ],
+        [{**POINT, "cited": [f"R{n}" for n in range(1, MAX_CITED + 2)]}],
         [{**POINT, "kind": "neutral"}],
         [{**POINT, "label": "x" * 61}],
     ],
@@ -300,18 +302,18 @@ FACTS = [
 ]
 
 
-def narration(overview="Most visits go well.", phases=None):
+def narration(summary="Most visits go well.", phases=None):
     phases = phases or [
         {
             "phase": "Arriving",
-            "text": "120 reviews mention arriving; 40 are 1 or 2 stars.",
+            "narration": "120 reviews mention arriving; 40 are 1 or 2 stars.",
         },
-        {"phase": "The food", "text": "The food is praised, averaging 4.7 stars."},
+        {"phase": "The food", "narration": "The food is praised, averaging 4.7 stars."},
     ]
     return call(
         "write_narration",
         headline="A busy, well-loved place",
-        overview=overview,
+        summary=summary,
         phases=phases,
     )
 
@@ -337,14 +339,14 @@ def test_averages_may_be_rounded_and_quoted_numbers_retold():
             phases=[
                 {
                     "phase": "Arriving",
-                    "text": "Average 3.6 stars; one waited 45 minutes.",
+                    "narration": "Average 3.6 stars; one waited 45 minutes.",
                 },
-                {"phase": "The food", "text": "Rated 4.70 on average."},
+                {"phase": "The food", "narration": "Rated 4.70 on average."},
             ]
         )
     )
 
-    assert result.phases[0].text.startswith("Average 3.6")
+    assert result.phases[0].narration.startswith("Average 3.6")
 
 
 @pytest.mark.parametrize(
@@ -357,8 +359,8 @@ def test_averages_may_be_rounded_and_quoted_numbers_retold():
 )
 def test_a_narration_with_an_invented_number_is_rejected(text):
     phases = [
-        {"phase": "Arriving", "text": text},
-        {"phase": "The food", "text": "Good."},
+        {"phase": "Arriving", "narration": text},
+        {"phase": "The food", "narration": "Good."},
     ]
     model = FakeChatModel(narration(phases=phases), narration(phases=phases))
 
@@ -369,12 +371,15 @@ def test_a_narration_with_an_invented_number_is_rejected(text):
 @pytest.mark.parametrize(
     "phases",
     [
-        [{"phase": "Arriving", "text": "Busy."}],  # one missing
+        [{"phase": "Arriving", "narration": "Busy."}],  # one missing
         [
-            {"phase": "The food", "text": "Good."},
-            {"phase": "Arriving", "text": "Busy."},
+            {"phase": "The food", "narration": "Good."},
+            {"phase": "Arriving", "narration": "Busy."},
         ],
-        [{"phase": "Arriving", "text": "Busy."}, {"phase": "Paying", "text": "Fine."}],
+        [
+            {"phase": "Arriving", "narration": "Busy."},
+            {"phase": "Paying", "narration": "Fine."},
+        ],
     ],
     ids=["missing", "out-of-order", "unknown-phase"],
 )
@@ -386,10 +391,8 @@ def test_a_narration_must_cover_every_phase_in_order(phases):
 
 
 def test_an_oversized_or_empty_narration_is_rejected():
-    for overview in ("x" * (MAX_OVERVIEW_LENGTH + 1), "   "):
-        model = FakeChatModel(
-            narration(overview=overview), narration(overview=overview)
-        )
+    for summary in ("x" * (MAX_SUMMARY_LENGTH + 1), "   "):
+        model = FakeChatModel(narration(summary=summary), narration(summary=summary))
         with pytest.raises(StoryReplyError):
             write_narration(model, place=PLACE, facts=FACTS)
 
@@ -425,8 +428,8 @@ def test_a_phase_nothing_mentions_has_no_average_to_quote():
     reply = call(
         "write_narration",
         headline="Few talk about paying",
-        overview="Few reviews talk about paying.",
-        phases=[{"phase": "Paying", "text": "No reviews mention paying."}],
+        summary="Few reviews talk about paying.",
+        phases=[{"phase": "Paying", "narration": "No reviews mention paying."}],
     )
     model = FakeChatModel(reply)
 
@@ -599,13 +602,55 @@ def test_a_bad_headline_is_rejected(headline):
     reply = call(
         "write_narration",
         headline=headline,
-        overview="Most visits go well.",
+        summary="Most visits go well.",
         phases=[
-            {"phase": "Arriving", "text": "Busy at the door."},
-            {"phase": "The food", "text": "The food is praised."},
+            {"phase": "Arriving", "narration": "Busy at the door."},
+            {"phase": "The food", "narration": "The food is praised."},
         ],
     )
     model = FakeChatModel(reply, reply)
 
     with pytest.raises(StoryReplyError):
         write_narration(model, place=PLACE, facts=FACTS)
+
+
+# --- The limits and the story contract ---
+
+
+@pytest.mark.parametrize(
+    ("ours", "contract_limit"),
+    [
+        (prompts.MAX_NAME_LENGTH, contract.NAME_MAX_LENGTH),
+        (prompts.MAX_LABEL_LENGTH, contract.NAME_MAX_LENGTH),
+        (prompts.MAX_KEYWORD_LENGTH, contract.KEYWORD_MAX_LENGTH),
+        (prompts.MAX_DESCRIPTION_LENGTH, contract.DESCRIPTION_MAX_LENGTH),
+        (prompts.MAX_HEADLINE_LENGTH, contract.HEADLINE_MAX_LENGTH),
+        (prompts.MAX_SUMMARY_LENGTH, contract.SUMMARY_MAX_LENGTH),
+        (prompts.MAX_NARRATION_LENGTH, contract.NARRATION_MAX_LENGTH),
+        (prompts.MAX_PHASES, contract.MAX_PHASES),
+        (prompts.MAX_KEYWORDS, contract.MAX_KEYWORDS),
+        (prompts.MAX_PAIN_POINTS, contract.MAX_PAIN_POINTS),
+        (prompts.MAX_CITED, contract.MAX_QUOTES),
+    ],
+    ids=[
+        "name",
+        "label",
+        "keyword",
+        "description",
+        "headline",
+        "summary",
+        "narration",
+        "phases",
+        "keywords",
+        "pain-points",
+        "cited",
+    ],
+)
+def test_no_limit_lets_through_more_than_the_story_contract_saves(ours, contract_limit):
+    """Otherwise a reply could pass these checks and then be refused when the story
+    is saved, after every model call was already spent."""
+    assert ours <= contract_limit
+
+
+def test_the_fewest_phases_is_the_contracts():
+    assert prompts.MIN_PHASES == contract.MIN_PHASES
