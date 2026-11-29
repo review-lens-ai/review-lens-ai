@@ -1,7 +1,11 @@
 {
   "id": "5e0f57a1-0000-4000-8000-000000000001",
   "target_id": "5e0f7a12-0000-4000-8000-000000000001",
-  "generated_at": "2026-11-27T09:00:00Z",
+  "status": "COMPLETED",
+  "queued_at": "2026-11-27T08:59:40Z",
+  "started_at": "2026-11-27T08:59:42Z",
+  "finished_at": "2026-11-27T09:00:00Z",
+  "error_code": null,
   "content": {
     "schema_version": 1,
     "review_count": 42,

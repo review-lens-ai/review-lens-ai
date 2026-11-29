@@ -28,6 +28,7 @@ review-lens-ai/
 │   │   ├── db/           # Migration runner
 │   │   └── fixtures/     # Recorded provider responses for tests
 │   └── tests/            # api, auth, db, unit
+├── contracts/            # Example API responses both apps test against (test data only)
 ├── supabase/migrations/  # Version-controlled SQL
 ├── docs/
 │   ├── architecture/     # System design, diagrams (start at architecture.md)

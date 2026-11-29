@@ -1,7 +1,8 @@
-"""The Review Story contract (app/schemas/stories.py) and its shared fixture.
+"""The Review Story contract (app/schemas/stories.py) and its shared fixtures.
 
-The fixture is what every story issue builds against: storage saves its content,
-the API returns it, and the Story tab and exports render it.
+The fixtures (contracts/ at the repo root) are what every story issue builds against:
+storage saves the story's content, the API returns the story and its jobs, and the
+Story tab and exports render them.
 """
 
 import json
@@ -12,15 +13,23 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.stories import (
+    HEADLINE_MAX_LENGTH,
+    KEYWORD_MAX_LENGTH,
     MAX_PHASES,
+    MAX_QUOTES,
     MIN_PHASES,
     NAME_MAX_LENGTH,
+    NARRATION_MAX_LENGTH,
     Finding,
+    LatestReviewStory,
+    ReviewStoryJob,
     ReviewStoryResponse,
     StoryContent,
 )
 
-FIXTURE = Path(__file__).parents[2] / "app/fixtures/review_story_restaurant.json"
+CONTRACTS = Path(__file__).parents[3] / "contracts"
+FIXTURE = CONTRACTS / "review_story_restaurant.json"
+JOBS = CONTRACTS / "review_story_jobs.json"
 
 
 @pytest.fixture
@@ -145,3 +154,112 @@ def test_unknown_field_in_saved_content_is_rejected(raw: dict):
 def test_unknown_schema_version_is_rejected(raw: dict):
     with pytest.raises(ValidationError, match="schema_version"):
         StoryContent.model_validate(_content(raw, schema_version=2))
+
+
+@pytest.mark.parametrize(
+    ("field", "limit"),
+    [("headline", HEADLINE_MAX_LENGTH)],
+)
+def test_oversized_story_text_is_rejected(raw: dict, field: str, limit: int):
+    with pytest.raises(ValidationError, match=field):
+        StoryContent.model_validate(_content(raw, **{field: "x" * (limit + 1)}))
+
+
+def test_oversized_narration_is_rejected(raw: dict):
+    phases = [
+        {**raw["content"]["phases"][0], "narration": "x" * (NARRATION_MAX_LENGTH + 1)},
+        *raw["content"]["phases"][1:],
+    ]
+    with pytest.raises(ValidationError, match="narration"):
+        StoryContent.model_validate(_content(raw, phases=phases))
+
+
+def test_oversized_keyword_is_rejected(raw: dict):
+    phases = [
+        {**raw["content"]["phases"][0], "keywords": ["x" * (KEYWORD_MAX_LENGTH + 1)]},
+        *raw["content"]["phases"][1:],
+    ]
+    with pytest.raises(ValidationError, match="keywords"):
+        StoryContent.model_validate(_content(raw, phases=phases))
+
+
+def test_too_many_quotes_are_rejected():
+    ids = [str(UUID(int=n)) for n in range(MAX_QUOTES + 1)]
+    with pytest.raises(ValidationError, match="review_ids"):
+        Finding.model_validate(_finding(review_ids=ids))
+
+
+# --- the generation job ---
+
+
+@pytest.fixture
+def jobs() -> dict:
+    return json.loads(JOBS.read_text())
+
+
+@pytest.mark.parametrize("state", ["queued", "running", "failed"])
+def test_job_fixtures_match_the_contract(jobs: dict, state: str):
+    assert ReviewStoryJob.model_validate(jobs[state]).status == state.upper()
+
+
+@pytest.mark.parametrize(
+    ("state", "changes", "message"),
+    [
+        (
+            "running",
+            {"finished_at": "2026-11-28T10:01:00Z"},
+            "finished_at is set exactly",
+        ),
+        (
+            "failed",
+            {"status": "COMPLETED", "error_code": None, "finished_at": None},
+            "finished_at is set exactly",
+        ),
+        (
+            "queued",
+            {"started_at": "2026-11-28T10:00:03Z"},
+            "a queued job has not started",
+        ),
+        ("failed", {"error_code": None}, "error_code is set exactly"),
+        ("running", {"error_code": "TIMEOUT"}, "error_code is set exactly"),
+        ("failed", {"error_code": "the model said no"}, "literal_error"),
+    ],
+    ids=[
+        "running-with-finish-time",
+        "completed-without-finish-time",
+        "queued-with-start-time",
+        "failed-without-code",
+        "running-with-code",
+        "raw-error-text",
+    ],
+)
+def test_job_times_and_error_must_match_its_status(
+    jobs: dict, state: str, changes: dict, message: str
+):
+    with pytest.raises(ValidationError, match=message):
+        ReviewStoryJob.model_validate({**jobs[state], **changes})
+
+
+def test_only_a_completed_job_is_a_story(raw: dict):
+    running = {**raw, "status": "RUNNING", "finished_at": None}
+    with pytest.raises(ValidationError, match="status"):
+        ReviewStoryResponse.model_validate(running)
+
+
+def test_latest_shows_the_previous_story_while_a_new_one_fails(raw: dict, jobs: dict):
+    latest = LatestReviewStory.model_validate({"story": raw, "job": jobs["failed"]})
+
+    assert latest.story is not None and latest.story.status == "COMPLETED"
+    assert latest.job is not None and latest.job.error_code == "INVALID_MODEL_REPLY"
+
+
+def test_latest_with_nothing_yet_is_empty():
+    latest = LatestReviewStory.model_validate({"story": None, "job": None})
+
+    assert latest.story is None and latest.job is None
+
+
+def test_latest_never_reports_a_completed_job_as_the_job(raw: dict):
+    job = {k: v for k, v in raw.items() if k not in ("content", "quotes")}
+    with pytest.raises(ValidationError, match="reported as the story"):
+        LatestReviewStory.model_validate({"story": raw, "job": job})
