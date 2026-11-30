@@ -80,9 +80,7 @@ export function StoryPanel({ targetId, targetName }: { targetId: string; targetN
         <Alert>
           <Loader2Icon className="animate-spin" aria-hidden="true" />
           <AlertTitle>Making your story</AlertTitle>
-          <AlertDescription>
-            This takes a few minutes. You can exit this page.
-          </AlertDescription>
+          <AlertDescription>This takes a few minutes. You can exit this page.</AlertDescription>
         </Alert>
       )}
 
