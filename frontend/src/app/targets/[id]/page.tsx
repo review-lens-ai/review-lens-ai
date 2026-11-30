@@ -444,7 +444,11 @@ function TargetContextHeader({
             {qa.open ? "Back to all reviews" : "Ask about reviews"}
           </Button>
           <IngestButton ingest={ingest} />
-          <ExportMenu targetId={target.id} hasReviews={(reviewTotal ?? 0) > 0} />
+          <ExportMenu
+            targetId={target.id}
+            targetName={target.name}
+            hasReviews={(reviewTotal ?? 0) > 0}
+          />
           <DeleteTargetButton target={target} reviewTotal={reviewTotal} />
         </div>
       </div>

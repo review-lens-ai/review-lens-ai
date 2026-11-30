@@ -19,6 +19,7 @@ import {
   reviewPage,
   screen,
   server,
+  STORY,
   target,
   waitFor,
   within,
@@ -1017,13 +1018,25 @@ describe("reviews list", () => {
 // S3-017, S3-018: the header's export buttons save the files the backend builds.
 describe("exporting", () => {
   const EXPORT_URL = `${TARGET_URL}/export`;
+  const LATEST_STORY_URL = `${TARGET_URL}/stories/latest`;
   const completedRun = ingestionRun({ target_id: TARGET_ID, status: "COMPLETED" });
   let savedNames: string[] = [];
+  let savedBlobs: Blob[] = [];
+
+  // Opening the menu loads the latest story. Unless a test says otherwise, there is none.
+  function backendHasStory(story: typeof STORY | null) {
+    server.use(http.get(LATEST_STORY_URL, () => jsonResponse({ story, job: null })));
+  }
 
   beforeEach(() => {
     savedNames = [];
+    savedBlobs = [];
+    backendHasStory(null);
     // jsdom cannot save a file: record the name the browser would have saved it under.
-    URL.createObjectURL = vi.fn(() => "blob:saved-file");
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlobs.push(blob);
+      return "blob:saved-file";
+    });
     URL.revokeObjectURL = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
       this: HTMLAnchorElement,
@@ -1051,10 +1064,17 @@ describe("exporting", () => {
     );
   }
 
-  // The one Export button opens a menu of the two files.
+  // The one Export button opens a menu of the files.
   async function chooseExport(name: "Reviews (CSV)" | "Analysis (Markdown)") {
     fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name }));
+  }
+
+  // The story files can be chosen once the menu has loaded the latest story.
+  async function chooseStoryFile(name: "Slide outline (Markdown)" | "Technical report (Markdown)") {
+    fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+    await screen.findByText("Review Story");
+    fireEvent.click(screen.getByRole("menuitem", { name }));
   }
 
   function fileResponse(filename: string, type: string) {
@@ -1139,6 +1159,82 @@ describe("exporting", () => {
 
     expect(await screen.findByText("Target not found.")).toBeTruthy();
     expect(savedNames).toEqual([]);
+  });
+
+  describe("the latest Review Story", () => {
+    it("saves the story report, built from the latest story, under the suggested name", async () => {
+      backendHoldsReviews(1);
+      backendHasStory(STORY);
+      await openWorkspace("Ingested");
+
+      await chooseStoryFile("Technical report (Markdown)");
+      const nameBox = await screen.findByLabelText<HTMLInputElement>("Save as");
+      expect(nameBox.value).toBe("Joe's Pizza story report.md");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(savedNames).toEqual(["Joe's Pizza story report.md"]));
+      const report = await savedBlobs[0].text();
+      expect(report).toMatch(/^# Joe's Pizza: Review Story/);
+      expect(report).toContain("9 mentions, 5 low-rated, 2.6 stars");
+    });
+
+    it("saves the slide outline under the name the user typed", async () => {
+      backendHoldsReviews(1);
+      backendHasStory(STORY);
+      await openWorkspace("Ingested");
+
+      await chooseStoryFile("Slide outline (Markdown)");
+      fireEvent.change(await screen.findByLabelText("Save as"), {
+        target: { value: "deck plan" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(savedNames).toEqual(["deck plan.md"]));
+      expect(await savedBlobs[0].text()).toContain("## Slide 3: Biggest gap 1: Ordering");
+    });
+
+    it("offers no story files when there is no story yet, and says why", async () => {
+      backendHoldsReviews(1);
+      await openWorkspace("Ingested");
+
+      fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+
+      expect(await screen.findByText("Review Story: none yet")).toBeTruthy();
+      for (const name of ["Slide outline (Markdown)", "Technical report (Markdown)"]) {
+        const item = screen.getByRole("menuitem", { name });
+        expect(item.getAttribute("aria-disabled")).toBe("true");
+      }
+    });
+
+    it("says so when the story cannot be loaded, and still offers the other files", async () => {
+      backendHoldsReviews(1);
+      server.use(
+        http.get(LATEST_STORY_URL, () => apiErrorResponse(500, "INTERNAL_ERROR", "Down.")),
+      );
+      await openWorkspace("Ingested");
+
+      fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+
+      expect(await screen.findByText("Review Story: could not be loaded")).toBeTruthy();
+      const markdown = screen.getByRole("menuitem", { name: "Analysis (Markdown)" });
+      expect(markdown.getAttribute("aria-disabled")).toBeNull();
+    });
+
+    it("does not load the story until the menu is opened", async () => {
+      backendHoldsReviews(1);
+      let storyRequests = 0;
+      server.use(
+        http.get(LATEST_STORY_URL, () => {
+          storyRequests += 1;
+          return jsonResponse({ story: null, job: null });
+        }),
+      );
+      await openWorkspace("Ingested");
+
+      expect(storyRequests).toBe(0);
+      fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+      await waitFor(() => expect(storyRequests).toBe(1));
+    });
   });
 });
 
