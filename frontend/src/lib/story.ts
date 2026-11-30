@@ -64,8 +64,17 @@ export function quotesFor(story: ReviewStory, finding: StoryFinding): StoryQuote
 }
 
 // One place for how a number looks, so slides, outline and report never disagree.
+export function formatAverage(rating: number): string {
+  return rating.toFixed(1);
+}
+
 export function formatRating(rating: number | null): string {
-  return rating === null ? "no ratings" : `${rating.toFixed(1)} stars`;
+  return rating === null ? "no ratings" : `${formatAverage(rating)} stars`;
+}
+
+// One review's own rating, a whole number of stars.
+export function formatStars(rating: number): string {
+  return `${rating} ${rating === 1 ? "star" : "stars"}`;
 }
 
 export function formatCounts(counts: Counts): string {
@@ -73,4 +82,11 @@ export function formatCounts(counts: Counts): string {
     `${counts.mentions} ${counts.mentions === 1 ? "mention" : "mentions"}, ` +
     `${counts.low_rated_mentions} low-rated, ${formatRating(counts.average_rating)}`
   );
+}
+
+// The share of mentions that are low-rated, as a whole percent: the one number the slides
+// work out themselves. null when nothing mentions it, since there is no share to show.
+export function lowRatedPercent(counts: Counts): number | null {
+  if (counts.mentions === 0) return null;
+  return Math.round((counts.low_rated_mentions / counts.mentions) * 100);
 }

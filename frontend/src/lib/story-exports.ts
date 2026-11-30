@@ -6,6 +6,7 @@ import { formatReviewDate } from "@/lib/reviews";
 import {
   formatCounts,
   formatRating,
+  formatStars,
   quotesFor,
   storySlides,
   type ReviewStory,
@@ -77,7 +78,7 @@ function outline(story: ReviewStory, targetName: string): string[] {
 function outlineFinding(story: ReviewStory, finding: StoryFinding): string[] {
   const quote = quotesFor(story, finding)[0];
   const lines = [`- **${strong(finding.label)}**: ${formatCounts(finding)}`];
-  if (quote) lines.push(`  - "${inline(quote.review_text)}" (${stars(quote)})`);
+  if (quote) lines.push(`  - "${inline(quote.review_text)}" (${formatStars(quote.rating)})`);
   return lines;
 }
 
@@ -135,7 +136,12 @@ function findingTable(findings: StoryFinding[]): string[] {
 function reportFinding(story: ReviewStory, finding: StoryFinding): string[] {
   const lines = ["", `### ${inline(finding.label)}`, "", paragraph(finding.description)];
   for (const quote of quotesFor(story, finding)) {
-    lines.push("", `> ${paragraph(quote.review_text)}`, ">", `> ${stars(quote)}${date(quote)}`);
+    lines.push(
+      "",
+      `> ${paragraph(quote.review_text)}`,
+      ">",
+      `> ${formatStars(quote.rating)}${date(quote)}`,
+    );
   }
   return lines;
 }
@@ -154,10 +160,6 @@ function generated(story: ReviewStory): string {
 
 function overall(slide: Extract<StorySlide, { kind: "intro" }>): string {
   return `${slide.reviewCount} reviews, ${formatRating(slide.averageRating)} on average`;
-}
-
-function stars(quote: StoryQuote): string {
-  return `${quote.rating} ${quote.rating === 1 ? "star" : "stars"}`;
 }
 
 function date(quote: StoryQuote): string {

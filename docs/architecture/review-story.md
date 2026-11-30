@@ -74,7 +74,11 @@ finishes.
   copy can have its own story.
 - **The story runs in the existing ingestion worker.** No second worker service: each
   pass looks for a queued ingestion run first, then a queued story. A story holds up
-  ingestion for the few minutes it takes, which is rare at one story a month.
+  ingestion for the few minutes it takes, which is rare at one story a month. The
+  steps are in [`generate.py`](../../backend/app/services/stories/generate.py), and
+  the worker's `process_next_story` claims the job, saves each finished step and then
+  the story. `STORY_MODEL` (default: `QA_MODEL`) and `STORY_TIMEOUT_SECONDS` (default
+  60) set the model and how long one call may take.
 - **Model calls run one at a time**, including the per-phase grouping calls. About
   2.5 minutes a story, against 80 to 90 seconds in parallel, but there is no ordering
   or rate-limit handling to get right, and the Story tab polls anyway.
