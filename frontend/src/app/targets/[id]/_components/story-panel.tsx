@@ -22,7 +22,7 @@ const FAILURE: Record<NonNullable<ReviewStoryJob["error_code"]>, string> = {
 };
 
 export function StoryPanel({ targetId, targetName }: { targetId: string; targetName: string }) {
-  const { story, job, loaded, loadFailed, generate, retry, starting, startError } =
+  const { story, job, stuck, loaded, loadFailed, generate, retry, starting, startError } =
     useLatestStory(targetId);
   const slidesRef = useRef<HTMLDivElement>(null);
 
@@ -38,7 +38,8 @@ export function StoryPanel({ targetId, targetName }: { targetId: string; targetN
     );
   }
 
-  const making = isMaking(job);
+  // A stuck job no longer counts as being made: the tab offers Generate again.
+  const making = isMaking(job) && !stuck;
   const failed = job?.status === "FAILED" ? job : null;
   // One story per analysis per calendar month (UTC); a failed one does not count.
   const nextStory = story ? nextStoryDate(story.queued_at) : null;
@@ -80,7 +81,16 @@ export function StoryPanel({ targetId, targetName }: { targetId: string; targetN
           <Loader2Icon className="animate-spin" aria-hidden="true" />
           <AlertTitle>Making your story</AlertTitle>
           <AlertDescription>
-            This takes a few minutes. You can leave this page; it keeps going.
+            This takes a few minutes. You can exit this page.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {stuck && (
+        <Alert variant="destructive">
+          <AlertTitle>This is taking longer than expected</AlertTitle>
+          <AlertDescription>
+            The story may be stuck. Generate it again; this one will be stopped first.
           </AlertDescription>
         </Alert>
       )}

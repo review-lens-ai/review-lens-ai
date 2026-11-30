@@ -1,7 +1,7 @@
 // A target's latest Review Story and its newest unfinished job, kept fresh while a story is
 // being made, plus starting a story and retrying a failed one. Built on the generated hooks,
 // the same way useLatestRun is for ingestion.
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import {
@@ -23,11 +23,15 @@ export function isMaking(job: ReviewStoryJob | null | undefined): boolean {
   return job?.status === "QUEUED" || job?.status === "RUNNING";
 }
 
+// How long until this job counts as stuck: 0 once it is.
+function timeLeft(job: ReviewStoryJob): number {
+  return Math.max(0, POLL_LIMIT_MS - (Date.now() - Date.parse(job.started_at ?? job.queued_at)));
+}
+
 function pollInterval(latest: LatestReviewStory | undefined): number | false {
   const job = latest?.job;
-  if (!isMaking(job)) return false;
-  const makingFor = Date.now() - Date.parse(job!.started_at ?? job!.queued_at);
-  return makingFor < POLL_LIMIT_MS ? POLL_EVERY_MS : false;
+  if (!job || !isMaking(job)) return false;
+  return timeLeft(job) > 0 ? POLL_EVERY_MS : false;
 }
 
 export function useLatestStory(targetId: string) {
@@ -58,6 +62,16 @@ export function useLatestStory(targetId: string) {
     mutation: { onSuccess: showJob, onError: reloadIfInProgress },
   });
 
+  // Stuck: still queued or running after POLL_LIMIT_MS, so polling has stopped. By then
+  // the backend has timed it out for a new story, so the tab offers Generate again.
+  const job = latest.data?.job ?? null;
+  const [stuckJobId, setStuckJobId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!job || !isMaking(job)) return;
+    const timer = setTimeout(() => setStuckJobId(job.id), timeLeft(job));
+    return () => clearTimeout(timer);
+  }, [job]);
+
   const { mutate: createMutate, reset: resetCreate } = create;
   const { mutate: retryMutate, reset: resetRetry } = retry;
   const generate = useCallback(() => {
@@ -76,7 +90,8 @@ export function useLatestStory(targetId: string) {
     // The latest finished story, or null when there has never been one.
     story: latest.data?.story ?? null,
     // The newest job when it has not finished (queued, running or failed), else null.
-    job: latest.data?.job ?? null,
+    job,
+    stuck: job !== null && isMaking(job) && stuckJobId === job.id,
     loaded: !latest.isPending,
     loadFailed: latest.isError,
     generate,

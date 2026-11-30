@@ -102,6 +102,17 @@ describe("StoryPanel", () => {
     expect(screen.getByText("Slide 1 of 7")).toBeDefined();
   });
 
+  it("offers Generate again once a story has been stuck for too long", async () => {
+    const twentyMinutesAgo = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+    latest({ story: null, job: job({ queued_at: twentyMinutesAgo }) });
+    renderPanel();
+
+    expect(await screen.findByText("This is taking longer than expected")).toBeDefined();
+    expect(screen.queryByText("Making your story")).toBeNull();
+    const button = screen.getByRole("button", { name: "Generate story" });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("says why a story failed and retries the same one", async () => {
     latest({
       story: null,
