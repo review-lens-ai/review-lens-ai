@@ -7,6 +7,7 @@ savepoints instead, so each test stays in the one transaction `conn` rolls back.
 """
 
 import re
+from functools import partial
 
 import pytest
 
@@ -14,6 +15,7 @@ from app.llm import ModelUnavailableError
 from app.repositories.review_stories import ReviewStoryRepository
 from app.repositories.targets import TargetRepository
 from app.schemas.stories import StoryContent
+from app.services.stories.budget import TimeBudgetModel
 from app.worker import process_next_story
 from tests.unit.qa.conftest import FakeChatModel, call
 
@@ -213,6 +215,37 @@ def test_a_failed_model_call_saves_the_finished_steps_but_no_story(
         "Ordering",
         "The food",
     }
+
+
+def test_a_story_that_runs_out_of_time_fails_with_timeout_and_keeps_its_steps(
+    conn, worker_conn, job, stories, monkeypatch
+):
+    """The budget is used up after two calls: the third is refused, the job fails
+    with TIMEOUT, and Try again asks only for what did not finish."""
+    ticks = iter([0, 0, 0] + [10_000] * 20)  # made, call 1, call 2, then too late
+    monkeypatch.setattr(
+        "app.worker.TimeBudgetModel",
+        partial(TimeBudgetModel, clock=lambda: next(ticks)),
+    )
+    model = FakeChatModel(*EVERY_CALL)
+
+    process_next_story(worker_conn, lambda: model)
+
+    row = _row(conn, job["id"])
+    assert (row["status"], row["error_code"], row["content"]) == (
+        "FAILED",
+        "TIMEOUT",
+        None,
+    )
+    assert len(model.calls) == 2  # the third was never sent
+    assert set(row["stage_results"]["pain_points"]) == {"Arriving"}
+
+    monkeypatch.undo()
+    stories.retry(job["target_id"], job["id"], job["owner_id"])
+    rest = FakeChatModel(ORDERING, FOOD, NARRATION)
+    process_next_story(worker_conn, lambda: rest)
+    assert _row(conn, job["id"])["status"] == "COMPLETED"
+    assert len(rest.calls) == 3
 
 
 def test_a_retry_only_asks_the_model_for_the_steps_that_did_not_finish(
