@@ -33,19 +33,19 @@ import {
   storyFilename,
   storyMarkdown,
   suggestedStoryFilename,
-  type StoryFileFormat,
+  type StoryMarkdownFormat,
 } from "@/lib/story-exports";
 import { FilenameForm } from "./filename-form";
 
 const EXPORT_KINDS: ExportKind[] = ["reviews", "analysis"];
-const STORY_FILE_FORMATS: StoryFileFormat[] = ["outline", "report"];
+const STORY_FILE_FORMATS: StoryMarkdownFormat[] = ["outline", "report"];
 
 // A file that is made and waiting for the user to confirm its name.
 type ReadyExport =
   | { kind: ExportKind; blob: Blob; filename: string }
-  | { kind: StoryFileFormat; blob: Blob; filename: string };
+  | { kind: StoryMarkdownFormat; blob: Blob; filename: string };
 
-function isStoryFile(kind: ExportKind | StoryFileFormat): kind is StoryFileFormat {
+function isStoryFile(kind: ExportKind | StoryMarkdownFormat): kind is StoryMarkdownFormat {
   return (STORY_FILE_FORMATS as string[]).includes(kind);
 }
 
@@ -82,7 +82,7 @@ export function ExportMenu({
     }
   }
 
-  function onChooseStory(format: StoryFileFormat) {
+  function onChooseStory(format: StoryMarkdownFormat) {
     if (!story) return;
     setFailure(null);
     const markdown = storyMarkdown(story, targetName, format);
