@@ -12,6 +12,8 @@ Transcripts of the AI-assisted development sessions for ReviewLens, kept here as
 | `2026-11-10-sprint-2-reviewlens-qa.md` | Sprint 2 (S2-004, S2-009): scope-guard evaluation set and the review Q&A interface |
 | `2026-11-16-sprint-2-active-target-switching.md` | Sprint 2 (S2-017): switching the active AnalysisTarget |
 | `2026-11-17-session-3-sprint-2-build-review-and-demo-prep.md` | Sprint 2 work: ingestion status and skipped reasons, the Q&A review tools, the scope-guard pipeline test, reviews of teammates' PRs, demo preparation |
+| `2026-11-19-sprint-3-reopen-delete-analysis-and-qa-history.md` | Sprint 3 (S3-004, S3-005, S3-007, S3-008): reopening and deleting a saved analysis, the Q&A history frontend, the question-count fix |
+| `2026-11-28-sprint-3-review-story-contract-and-exports.md` | Sprint 3 new feature, issue 7 (review story exports): the story JSON contract and fixture it builds on, the export menu and Markdown exports, the header Export menu |
 | `2026-11-17-session-4-sprint-3-build-review-and-demo-prep.md` | Sprint 3 (Nov 17 to Dec 1): CSV and Markdown export (S3-017 to S3-019), the refactor, the Review Story sampling and counting engine, reviews of teammates' Sprint 3 PRs, the Review Story time limit, quote link and PowerPoint download, the dev-to-main PR, demo preparation |
 | `2026-11-17-sprint-3-melna-filters-evidence-and-story-prompts.md` | Sprint 3 (Nov 17 to Dec 1): browsing and filtering the review dataset (S3-015, S3-016), supporting evidence and matching reviews (S3-013, S3-014), the Review Story model prompts and reply checks (story issue 5), reviews of teammates' Sprint 3 PRs, Sprint 2 and Sprint 3 demo preparation |
 
