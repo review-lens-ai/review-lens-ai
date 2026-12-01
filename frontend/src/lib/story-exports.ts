@@ -15,34 +15,45 @@ import {
   type StorySlide,
 } from "@/lib/story";
 
-export type StoryFormat = "slides" | "outline" | "report";
+export type StoryFormat = "slides" | "pptx" | "outline" | "report";
 
 export const STORY_FORMAT_LABELS: Record<StoryFormat, string> = {
   slides: "In-app slides",
+  pptx: "PowerPoint (.pptx)",
   outline: "Slide outline (Markdown)",
   report: "Technical report (Markdown)",
 };
 
-// What the menu suggests first. The slides are the story as it is meant to be seen; the
-// files are for taking it somewhere else.
-export const RECOMMENDED_FORMAT: StoryFormat = "slides";
+// What the Story format menu offers: the story as it is meant to be seen, and a PowerPoint
+// deck for taking it somewhere else. The Markdown files below are not in this menu.
+export type StoryMenuFormat = Extract<StoryFormat, "slides" | "pptx">;
+
+export const RECOMMENDED_FORMAT: StoryMenuFormat = "slides";
 
 // The menu's order: the recommended format first, then the others.
-export const STORY_FORMATS: StoryFormat[] = [
-  RECOMMENDED_FORMAT,
-  ...(["slides", "outline", "report"] as const).filter((f) => f !== RECOMMENDED_FORMAT),
-];
+export const STORY_FORMATS: StoryMenuFormat[] = [RECOMMENDED_FORMAT, "pptx"];
 
 export type StoryFileFormat = Exclude<StoryFormat, "slides">;
 
+// The two files written as Markdown here; the PowerPoint deck is built in story-pptx.ts.
+export type StoryMarkdownFormat = Exclude<StoryFileFormat, "pptx">;
+
 const FILE_SUFFIXES: Record<StoryFileFormat, string> = {
+  pptx: "story slides",
   outline: "slide outline",
   report: "story report",
 };
 
-// The suggested name, e.g. "Joe's Pizza story report.md".
+const FILE_EXTENSIONS: Record<StoryFileFormat, string> = {
+  pptx: ".pptx",
+  outline: ".md",
+  report: ".md",
+};
+
+// The suggested name, e.g. "Joe's Pizza story report.md" or "Joe's Pizza story slides.pptx".
 export function storyFilename(typed: string, format: StoryFileFormat): string {
-  return safeFilename(typed, ".md", `${FILE_SUFFIXES[format].replace(" ", "-")}.md`);
+  const extension = FILE_EXTENSIONS[format];
+  return safeFilename(typed, extension, `${FILE_SUFFIXES[format].replace(" ", "-")}${extension}`);
 }
 
 export function suggestedStoryFilename(targetName: string, format: StoryFileFormat): string {
@@ -52,7 +63,7 @@ export function suggestedStoryFilename(targetName: string, format: StoryFileForm
 export function storyMarkdown(
   story: ReviewStory,
   targetName: string,
-  format: StoryFileFormat,
+  format: StoryMarkdownFormat,
 ): string {
   const lines = format === "outline" ? outline(story, targetName) : report(story, targetName);
   return `${lines.join("\n")}\n`;

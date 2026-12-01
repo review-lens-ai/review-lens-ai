@@ -2,6 +2,7 @@
 // not on the target page yet; the Story tab will place them there.
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, within } from "@/test";
+import { quotesFor } from "@/lib/story";
 import { STORY } from "@/test/factories";
 import { StorySlides } from "./_components/story-slides";
 
@@ -45,6 +46,38 @@ describe("StorySlides", () => {
     ]);
     expect(keepDoing.getByText(/The crust is thin and crispy/)).toBeDefined();
     expect(keepDoing.getByText("5 stars")).toBeDefined();
+  });
+
+  it("links a praise quote to its full review, in a new tab", () => {
+    renderSlides();
+
+    const quote = quotesFor(STORY, STORY.content.keep_doing[0])[0];
+    const link = within(slide(2)).getByRole("link", { name: "Open in Reviews" });
+
+    expect(link.getAttribute("href")).toBe(`/targets/${STORY.target_id}?review=${quote.id}`);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("keeps a long quote to three lines, with the link to the full review under it", () => {
+    const words = Array.from({ length: 250 }, (_, i) => `word${i}`).join(" ");
+    const long = { ...STORY, quotes: STORY.quotes.map((q) => ({ ...q, review_text: words })) };
+    render(<StorySlides story={long} targetName="Joe's Pizza" />);
+
+    const slide2 = within(slide(2));
+
+    expect(slide2.getByText(new RegExp("word0 .* word249")).className).toMatch(/line-clamp-3/);
+    expect(slide2.getByRole("link", { name: "Open in Reviews" })).toBeDefined();
+  });
+
+  it("links a gap's quote to its full review", () => {
+    renderSlides();
+
+    const link = within(slide(3)).getByRole("link", { name: "Open in Reviews" });
+
+    const href = link.getAttribute("href") ?? "";
+    expect(href.startsWith(`/targets/${STORY.target_id}?review=`)).toBe(true);
+    expect(href.split("review=")[1]).not.toBe("");
   });
 
   it("shows each gap's 1–2 star mentions, pain points and quote, biggest first", () => {

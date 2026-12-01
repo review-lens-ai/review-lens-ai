@@ -1,9 +1,9 @@
 "use client";
 
 // Review Story issue 7: how to take the story. The recommended format first, then the
-// in-app slides, a slide outline or a technical report. The two files are built in the
-// browser from the same story the slides show (lib/story-exports.ts), so their numbers
-// always match; the user can rename a file before it is saved.
+// in-app slides or a PowerPoint deck. The deck is built in the browser from the same story
+// the slides show (lib/story-pptx.ts), so their numbers always match; the user can rename
+// the file before it is saved.
 import { useState } from "react";
 import { ChevronDownIcon, PresentationIcon } from "lucide-react";
 import { Badge } from "@/app/_components/ui/badge";
@@ -21,11 +21,10 @@ import {
   STORY_FORMAT_LABELS,
   STORY_FORMATS,
   storyFilename,
-  storyMarkdown,
   suggestedStoryFilename,
-  type StoryFileFormat,
-  type StoryFormat,
+  type StoryMenuFormat,
 } from "@/lib/story-exports";
+import { storyPresentation } from "@/lib/story-pptx";
 import { FilenameForm } from "./filename-form";
 
 export function StoryFormatMenu({
@@ -38,23 +37,29 @@ export function StoryFormatMenu({
   targetName: string;
   onShowSlides: () => void;
 }) {
-  // The file format waiting for the user to confirm its name.
-  const [saving, setSaving] = useState<StoryFileFormat | null>(null);
+  // Whether the deck is waiting for the user to confirm its name.
+  const [saving, setSaving] = useState(false);
+  // Set when a file could not be built, so the user is told instead of nothing happening.
+  const [failed, setFailed] = useState(false);
 
-  function onChoose(format: StoryFormat) {
+  function onChoose(format: StoryMenuFormat) {
+    setFailed(false);
     if (format === "slides") {
-      setSaving(null);
+      setSaving(false);
       onShowSlides();
     } else {
-      setSaving(format);
+      setSaving(true);
     }
   }
 
-  function onSave(typedName: string) {
+  async function onSave(typedName: string) {
     if (!story || !saving) return;
-    const markdown = storyMarkdown(story, targetName, saving);
-    saveFile(new Blob([markdown], { type: "text/markdown" }), storyFilename(typedName, saving));
-    setSaving(null);
+    try {
+      saveFile(await storyPresentation(story, targetName), storyFilename(typedName, "pptx"));
+      setSaving(false);
+    } catch {
+      setFailed(true);
+    }
   }
 
   return (
@@ -81,13 +86,16 @@ export function StoryFormatMenu({
         </DropdownMenuContent>
       </DropdownMenu>
       {story && saving && (
-        // key: switching format starts again from that format's suggested name.
         <FilenameForm
-          key={saving}
-          suggestedName={suggestedStoryFilename(targetName, saving)}
-          onSave={onSave}
-          onCancel={() => setSaving(null)}
+          suggestedName={suggestedStoryFilename(targetName, "pptx")}
+          onSave={(name) => void onSave(name)}
+          onCancel={() => setSaving(false)}
         />
+      )}
+      {failed && (
+        <p role="alert" className="text-sm text-destructive">
+          The PowerPoint file could not be made. Please try again.
+        </p>
       )}
     </>
   );

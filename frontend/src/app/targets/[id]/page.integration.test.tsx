@@ -1,9 +1,11 @@
 // Integration tests for the target workspace page: the Start ingestion and
 // Try again buttons (#55). The whole page is rendered, and MSW plays the backend.
+import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SkippedReason } from "@/lib/generated/api";
 import { type IngestionRun, runDetail } from "@/lib/ingestion-runs";
 import { REVIEWS_PAGE_SIZE } from "@/lib/reviews";
+import { storySlides } from "@/lib/story";
 import {
   act,
   API,
@@ -19,6 +21,7 @@ import {
   reviewPage,
   screen,
   server,
+  STORY,
   target,
   waitFor,
   within,
@@ -50,6 +53,13 @@ vi.mock("@/lib/hooks/use-targets", () => ({
 }));
 const showToast = vi.fn();
 vi.mock("sonner", () => ({ toast: { success: (message: string) => showToast(message) } }));
+// The real deck is built, except in the one test that makes that fail.
+const { storyPresentation } = vi.hoisted(() => ({ storyPresentation: vi.fn() }));
+vi.mock("@/lib/story-pptx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/story-pptx")>();
+  storyPresentation.mockImplementation(actual.storyPresentation);
+  return { ...actual, storyPresentation };
+});
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),
 }));
@@ -1017,13 +1027,25 @@ describe("reviews list", () => {
 // S3-017, S3-018: the header's export buttons save the files the backend builds.
 describe("exporting", () => {
   const EXPORT_URL = `${TARGET_URL}/export`;
+  const LATEST_STORY_URL = `${TARGET_URL}/stories/latest`;
   const completedRun = ingestionRun({ target_id: TARGET_ID, status: "COMPLETED" });
   let savedNames: string[] = [];
+  let savedBlobs: Blob[] = [];
+
+  // Opening the menu loads the latest story. Unless a test says otherwise, there is none.
+  function backendHasStory(story: typeof STORY | null) {
+    server.use(http.get(LATEST_STORY_URL, () => jsonResponse({ story, job: null })));
+  }
 
   beforeEach(() => {
     savedNames = [];
+    savedBlobs = [];
+    backendHasStory(null);
     // jsdom cannot save a file: record the name the browser would have saved it under.
-    URL.createObjectURL = vi.fn(() => "blob:saved-file");
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlobs.push(blob);
+      return "blob:saved-file";
+    });
     URL.revokeObjectURL = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
       this: HTMLAnchorElement,
@@ -1051,10 +1073,28 @@ describe("exporting", () => {
     );
   }
 
-  // The one Export button opens a menu of the two files.
+  // The one Export button opens a menu of the files.
   async function chooseExport(name: "Reviews (CSV)" | "Analysis (Markdown)") {
     fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name }));
+  }
+
+  // The story deck can be chosen once the menu has loaded the latest story.
+  async function chooseStoryDeck() {
+    fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+    const item = await screen.findByRole("menuitem", { name: "Review Story (PowerPoint)" });
+    await waitFor(() => expect(item.getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(item);
+  }
+
+  // jsdom's Blob has no arrayBuffer(), so read the saved file the way a browser page would.
+  function bytesOf(blob: Blob): Promise<ArrayBuffer> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(blob);
+    });
   }
 
   function fileResponse(filename: string, type: string) {
@@ -1139,6 +1179,97 @@ describe("exporting", () => {
 
     expect(await screen.findByText("Target not found.")).toBeTruthy();
     expect(savedNames).toEqual([]);
+  });
+
+  describe("the latest Review Story", () => {
+    it("saves the story as a PowerPoint file, built from the latest story, under the suggested name", async () => {
+      backendHoldsReviews(1);
+      backendHasStory(STORY);
+      await openWorkspace("Ingested");
+
+      await chooseStoryDeck();
+      const nameBox = await screen.findByLabelText<HTMLInputElement>("Save as");
+      expect(nameBox.value).toBe("Joe's Pizza story slides.pptx");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(savedNames).toEqual(["Joe's Pizza story slides.pptx"]));
+      const zip = await JSZip.loadAsync(await bytesOf(savedBlobs[0]));
+      const slides = Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+      expect(slides).toHaveLength(storySlides(STORY.content).length);
+      expect(await zip.file("ppt/slides/slide1.xml")!.async("string")).toContain(
+        "Great pizza, let down at the counter",
+      );
+    });
+
+    it("saves the deck under the name the user typed, with .pptx added", async () => {
+      backendHoldsReviews(1);
+      backendHasStory(STORY);
+      await openWorkspace("Ingested");
+
+      await chooseStoryDeck();
+      fireEvent.change(await screen.findByLabelText("Save as"), {
+        target: { value: "board meeting" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(savedNames).toEqual(["board meeting.pptx"]));
+    });
+
+    it("tells the user, and saves nothing, when the deck cannot be made", async () => {
+      backendHoldsReviews(1);
+      backendHasStory(STORY);
+      storyPresentation.mockRejectedValueOnce(new Error("could not build"));
+      await openWorkspace("Ingested");
+
+      await chooseStoryDeck();
+
+      expect(await screen.findByText(/The PowerPoint file could not be made/)).toBeTruthy();
+      expect(screen.queryByLabelText("Save as")).toBeNull();
+      expect(savedNames).toEqual([]);
+    });
+
+    it("offers no story deck when there is no story yet, and says why", async () => {
+      backendHoldsReviews(1);
+      await openWorkspace("Ingested");
+
+      fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+
+      expect(await screen.findByText("Review Story: none yet")).toBeTruthy();
+      const item = screen.getByRole("menuitem", { name: "Review Story (PowerPoint)" });
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.queryByRole("menuitem", { name: /Markdown\)$/ })).not.toBeNull(); // analysis only
+      expect(screen.queryByRole("menuitem", { name: /Slide outline|Technical report/ })).toBeNull();
+    });
+
+    it("says so when the story cannot be loaded, and still offers the other files", async () => {
+      backendHoldsReviews(1);
+      server.use(
+        http.get(LATEST_STORY_URL, () => apiErrorResponse(500, "INTERNAL_ERROR", "Down.")),
+      );
+      await openWorkspace("Ingested");
+
+      fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+
+      expect(await screen.findByText("Review Story: could not be loaded")).toBeTruthy();
+      const markdown = screen.getByRole("menuitem", { name: "Analysis (Markdown)" });
+      expect(markdown.getAttribute("aria-disabled")).toBeNull();
+    });
+
+    it("does not load the story until the menu is opened", async () => {
+      backendHoldsReviews(1);
+      let storyRequests = 0;
+      server.use(
+        http.get(LATEST_STORY_URL, () => {
+          storyRequests += 1;
+          return jsonResponse({ story: null, job: null });
+        }),
+      );
+      await openWorkspace("Ingested");
+
+      expect(storyRequests).toBe(0);
+      fireEvent.keyDown(screen.getByRole("button", { name: "Export" }), { key: "Enter" });
+      await waitFor(() => expect(storyRequests).toBe(1));
+    });
   });
 });
 

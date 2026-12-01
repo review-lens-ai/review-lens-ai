@@ -80,7 +80,7 @@ export function StoryKeepDoingSlide({
       </Reveal>
       {quote && (
         <div className="mt-auto">
-          <SlideQuote quote={quote} />
+          <SlideQuote quote={quote} targetId={story.target_id} />
         </div>
       )}
     </SlidePanel>
