@@ -1,0 +1,300 @@
+{
+  "id": "5e0f57a1-0000-4000-8000-000000000001",
+  "target_id": "5e0f7a12-0000-4000-8000-000000000001",
+  "status": "COMPLETED",
+  "queued_at": "2026-11-27T08:59:40Z",
+  "started_at": "2026-11-27T08:59:42Z",
+  "finished_at": "2026-11-27T09:00:00Z",
+  "error_code": null,
+  "content": {
+    "schema_version": 1,
+    "review_count": 42,
+    "average_rating": 3.67,
+    "headline": "Great pizza, let down at the counter",
+    "summary": "Guests love the crust, the sauce and the staff who serve them. Most low ratings come from ordering: wrong orders and a rude welcome at the counter. Waiting for a table is the most mentioned complaint, but the food usually makes up for it.",
+    "keep_doing": [
+      {
+        "label": "Crispy crust, fresh sauce",
+        "description": "Guests praise the thin, charred crust and the sweet, tangy sauce.",
+        "mentions": 12,
+        "low_rated_mentions": 0,
+        "average_rating": 4.83,
+        "review_ids": [
+          "5e0f0000-0000-4000-8000-000000000000",
+          "5e0f0000-0000-4000-8000-000000000009"
+        ]
+      },
+      {
+        "label": "Friendly, attentive staff",
+        "description": "Servers are described as warm, quick to refill drinks and good at recommending.",
+        "mentions": 8,
+        "low_rated_mentions": 0,
+        "average_rating": 4.75,
+        "review_ids": [
+          "5e0f0000-0000-4000-8000-000000000001",
+          "5e0f0000-0000-4000-8000-000000000006",
+          "5e0f0000-0000-4000-8000-000000000014"
+        ]
+      },
+      {
+        "label": "Hot slices, fast at lunch",
+        "description": "Counter service at lunch is quick and the slices come out hot.",
+        "mentions": 3,
+        "low_rated_mentions": 0,
+        "average_rating": 5.0,
+        "review_ids": [
+          "5e0f0000-0000-4000-8000-000000000012"
+        ]
+      }
+    ],
+    "phases": [
+      {
+        "position": 2,
+        "name": "Ordering",
+        "keywords": [
+          "order",
+          "cashier",
+          "counter",
+          "manager"
+        ],
+        "mentions": 9,
+        "low_rated_mentions": 5,
+        "average_rating": 2.56,
+        "narration": "Ordering has the most low-rated mentions. Five of nine reviews that mention it give 1 or 2 stars, mostly for wrong orders and how they were handled.",
+        "pain_points": [
+          {
+            "label": "Wrong orders",
+            "description": "Orders arrive wrong, sometimes more than once, and staff don't fix it.",
+            "mentions": 4,
+            "low_rated_mentions": 3,
+            "average_rating": 1.75,
+            "review_ids": [
+              "5e0f0000-0000-4000-8000-000000000010"
+            ]
+          },
+          {
+            "label": "Rude at the counter",
+            "description": "The cashier is described as rude when asked about a problem.",
+            "mentions": 3,
+            "low_rated_mentions": 2,
+            "average_rating": 2.0,
+            "review_ids": [
+              "5e0f0000-0000-4000-8000-000000000004"
+            ]
+          }
+        ]
+      },
+      {
+        "position": 4,
+        "name": "The food",
+        "keywords": [
+          "pizza",
+          "crust",
+          "sauce",
+          "cheese",
+          "slice"
+        ],
+        "mentions": 30,
+        "low_rated_mentions": 5,
+        "average_rating": 3.97,
+        "narration": "The food is mentioned more than anything else and mostly loved, but five low ratings point to crusts that are burnt or undercooked.",
+        "pain_points": [
+          {
+            "label": "Burnt or undercooked crust",
+            "description": "Some pizzas come out burnt on the bottom or raw in the middle.",
+            "mentions": 4,
+            "low_rated_mentions": 3,
+            "average_rating": 1.75,
+            "review_ids": [
+              "5e0f0000-0000-4000-8000-000000000013",
+              "5e0f0000-0000-4000-8000-000000000004"
+            ]
+          },
+          {
+            "label": "Soggy sides",
+            "description": "Garlic knots and sides arrive soggy.",
+            "mentions": 2,
+            "low_rated_mentions": 1,
+            "average_rating": 2.5,
+            "review_ids": [
+              "5e0f0000-0000-4000-8000-000000000005"
+            ]
+          }
+        ]
+      },
+      {
+        "position": 1,
+        "name": "Getting a table",
+        "keywords": [
+          "wait",
+          "table",
+          "line",
+          "busy"
+        ],
+        "mentions": 11,
+        "low_rated_mentions": 4,
+        "average_rating": 2.91,
+        "narration": "Waiting for a table is the most common complaint, at 25 to 60 minutes on busy nights, though many still rate the visit well.",
+        "pain_points": [
+          {
+            "label": "Long wait for a table",
+            "description": "Guests wait 25 to 40 minutes or more, even when the room is half empty.",
+            "mentions": 9,
+            "low_rated_mentions": 3,
+            "average_rating": 3.0,
+            "review_ids": [
+              "5e0f0000-0000-4000-8000-000000000008",
+              "5e0f0000-0000-4000-8000-000000000005",
+              "5e0f0000-0000-4000-8000-000000000002"
+            ]
+          }
+        ]
+      },
+      {
+        "position": 3,
+        "name": "Service at the table",
+        "keywords": [
+          "server",
+          "staff",
+          "drinks",
+          "refill"
+        ],
+        "mentions": 14,
+        "low_rated_mentions": 3,
+        "average_rating": 3.79,
+        "narration": "Table service is usually praised. The complaints are about busy times, when staff seem overwhelmed.",
+        "pain_points": [
+          {
+            "label": "Overwhelmed staff",
+            "description": "At busy times staff forget drinks and service slows down.",
+            "mentions": 3,
+            "low_rated_mentions": 1,
+            "average_rating": 2.67,
+            "review_ids": [
+              "5e0f0000-0000-4000-8000-000000000015",
+              "5e0f0000-0000-4000-8000-000000000007"
+            ]
+          }
+        ]
+      },
+      {
+        "position": 5,
+        "name": "Pickup and takeout",
+        "keywords": [
+          "pickup",
+          "takeout",
+          "to go",
+          "delivery"
+        ],
+        "mentions": 5,
+        "low_rated_mentions": 3,
+        "average_rating": 2.2,
+        "narration": "Few reviews mention pickup, but three of five are low-rated, for long waits and cold food.",
+        "pain_points": [
+          {
+            "label": "Cold pickup orders",
+            "description": "Pickup orders take too long and the pizza is cold on arrival.",
+            "mentions": 3,
+            "low_rated_mentions": 2,
+            "average_rating": 1.67,
+            "review_ids": [
+              "5e0f0000-0000-4000-8000-000000000003"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "quotes": [
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000000",
+      "rating": 5,
+      "review_text": "The crust is thin and crispy, and the sauce tastes fresh. Best plain slice I've had in a while.",
+      "reviewed_at": "2026-10-28T18:20:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000009",
+      "rating": 5,
+      "review_text": "The sauce is the star here, sweet and tangy. The crust has a nice char from the oven.",
+      "reviewed_at": "2026-10-07T19:25:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000001",
+      "rating": 5,
+      "review_text": "Staff were friendly and quick to refill our drinks. The pepperoni pizza was excellent.",
+      "reviewed_at": "2026-10-26T19:05:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000006",
+      "rating": 5,
+      "review_text": "Our server was attentive and made great recommendations. Loved the margherita.",
+      "reviewed_at": "2026-10-15T18:10:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000014",
+      "rating": 5,
+      "review_text": "Great music, a warm welcome from the staff, and the best buffalo chicken pizza around.",
+      "reviewed_at": "2026-09-20T20:30:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000012",
+      "rating": 5,
+      "review_text": "Fast service at the counter and the slices come out hot. My go-to lunch spot.",
+      "reviewed_at": "2026-09-28T12:15:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000010",
+      "rating": 1,
+      "review_text": "Our order was wrong twice and the manager didn't seem to care. Won't be back.",
+      "reviewed_at": "2026-10-04T18:35:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000004",
+      "rating": 1,
+      "review_text": "The cashier was rude when I asked about a missing topping, and the slice was burnt on the bottom.",
+      "reviewed_at": "2026-10-19T13:30:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000013",
+      "rating": 2,
+      "review_text": "The cheese was greasy and the crust was undercooked in the middle.",
+      "reviewed_at": "2026-09-24T19:00:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000005",
+      "rating": 2,
+      "review_text": "Long wait even though the dining room was half empty. The garlic knots were soggy.",
+      "reviewed_at": "2026-10-17T19:50:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000008",
+      "rating": 3,
+      "review_text": "Pizza was good but not amazing. The wait for a table was about 40 minutes.",
+      "reviewed_at": "2026-10-10T20:00:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000002",
+      "rating": 4,
+      "review_text": "Great pizza with plenty of cheese. We waited about 25 minutes for a table on Friday night, but the food made up for it.",
+      "reviewed_at": "2026-10-24T21:40:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000015",
+      "rating": 3,
+      "review_text": "The pizza itself is great, but the staff seemed overwhelmed and forgot our drinks.",
+      "reviewed_at": "2026-09-16T19:45:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000007",
+      "rating": 4,
+      "review_text": "Solid pizza and a cozy atmosphere. Service was a little slow at lunch.",
+      "reviewed_at": "2026-10-12T12:45:00Z"
+    },
+    {
+      "id": "5e0f0000-0000-4000-8000-000000000003",
+      "rating": 1,
+      "review_text": "Waited over an hour for a pickup order and the pizza was cold by the time we got it. Nobody apologized.",
+      "reviewed_at": "2026-10-22T20:15:00Z"
+    }
+  ]
+}

@@ -79,6 +79,7 @@ export interface AnswerResponse {
   status: AnswerStatus;
   answer: string;
   evidence: EvidenceReview[];
+  matching_review_ids?: string[];
   context: AnswerContext;
   steps?: ToolStep[];
   refusal_reason?: RefusalReason | null;
@@ -106,6 +107,29 @@ export interface ErrorBody {
  */
 export interface ErrorResponse {
   error: ErrorBody;
+}
+
+/**
+ * A labelled complaint or praise (model call 2), with its counts (SQL).
+ */
+export interface Finding {
+  /** @minimum 0 */
+  mentions: number;
+  /** @minimum 0 */
+  low_rated_mentions: number;
+  average_rating: number | null;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  label: string;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  description: string;
+  /** @maxItems 3 */
+  review_ids: string[];
 }
 
 export type IngestionRunResponseJobType = typeof IngestionRunResponseJobType[keyof typeof IngestionRunResponseJobType];
@@ -141,6 +165,7 @@ export interface IngestionRunResponse {
   reviews_ingested: number;
   reviews_rejected: number;
   reviews_duplicate: number;
+  reviews_updated?: number;
   error_code: string | null;
 }
 
@@ -175,8 +200,148 @@ export interface LatestIngestionRun {
   skipped_reasons?: SkippedReason[];
 }
 
+/**
+ * One step of a customer's visit (model call 1), with its counts (SQL).
+ */
+export interface Phase {
+  /** @minimum 0 */
+  mentions: number;
+  /** @minimum 0 */
+  low_rated_mentions: number;
+  average_rating: number | null;
+  /** @minimum 1 */
+  position: number;
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  name: string;
+  /**
+     * @minItems 1
+     * @maxItems 10
+     * @items.minLength 1
+     * @items.maxLength 40
+     */
+  keywords: string[];
+  /**
+     * @minLength 1
+     * @maxLength 400
+     */
+  narration: string;
+  /** @maxItems 5 */
+  pain_points: Finding[];
+}
+
+export interface StoryContent {
+  schema_version: 1;
+  /** @minimum 0 */
+  review_count: number;
+  average_rating: number | null;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  headline: string;
+  /**
+     * @minLength 1
+     * @maxLength 600
+     */
+  summary: string;
+  /** @maxItems 5 */
+  keep_doing: Finding[];
+  /**
+     * @minItems 3
+     * @maxItems 6
+     */
+  phases: Phase[];
+}
+
+/**
+ * A finished story. Only a COMPLETED job has content.
+ */
+export interface ReviewStoryResponse {
+  id: string;
+  target_id: string;
+  status: 'COMPLETED';
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string;
+  /** @nullable */
+  error_code: null;
+  content: StoryContent;
+  quotes: EvidenceReview[];
+}
+
+export type ReviewStoryJobStatus = typeof ReviewStoryJobStatus[keyof typeof ReviewStoryJobStatus];
+
+
+export const ReviewStoryJobStatus = {
+  QUEUED: 'QUEUED',
+  RUNNING: 'RUNNING',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+} as const;
+
+export type ReviewStoryJobErrorCode = typeof ReviewStoryJobErrorCode[keyof typeof ReviewStoryJobErrorCode] | null;
+
+
+export const ReviewStoryJobErrorCode = {
+  MODEL_UNAVAILABLE: 'MODEL_UNAVAILABLE',
+  INVALID_MODEL_REPLY: 'INVALID_MODEL_REPLY',
+  TIMEOUT: 'TIMEOUT',
+  UNEXPECTED: 'UNEXPECTED',
+} as const;
+
+/**
+ * One story generation, as the API reports it (like IngestionRunResponse).
+ */
+export interface ReviewStoryJob {
+  id: string;
+  target_id: string;
+  status: ReviewStoryJobStatus;
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error_code: ReviewStoryJobErrorCode;
+}
+
+/**
+ * What the Story tab shows and polls (GET .../stories/latest).
+ *
+ * story: the latest COMPLETED story, or None when there has never been one.
+ * job:   the newest job when it has not completed (QUEUED, RUNNING or FAILED), so
+ *        the tab can show "generating" or "failed, try again" above the previous
+ *        story. None when the newest job is `story` itself, or there are no jobs.
+ */
+export interface LatestReviewStory {
+  story: ReviewStoryResponse | null;
+  job: ReviewStoryJob | null;
+}
+
 export interface QuestionCreate {
   question: string;
+}
+
+/**
+ * S3-006: one saved question and the response the user saw, evidence read
+ * back from the target's reviews (QuestionRepository.list_for_target).
+ */
+export interface QuestionResponse {
+  id: string;
+  question: string;
+  created_at: string;
+  response: AnswerResponse;
+}
+
+/**
+ * One page of a target's Q&A history, oldest first. offset counts back from
+ * the newest question, so offset 0 is the latest `limit` questions.
+ */
+export interface QuestionList {
+  items: QuestionResponse[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 /**
@@ -211,6 +376,13 @@ export interface ReviewPage {
 }
 
 /**
+ * Every job of a target, newest first. A target has few, so not paginated.
+ */
+export interface ReviewStoryList {
+  items: ReviewStoryJob[];
+}
+
+/**
  * S2-008: the summary of a target's active dataset, the same saved reviews
  * Q&A reads. Calculated from the reviews table, never from a run's counters.
  */
@@ -220,6 +392,15 @@ export interface ReviewSummary {
   rating_counts: RatingCount[];
   first_reviewed_at: string | null;
   last_reviewed_at: string | null;
+}
+
+/**
+ * S3-003: Save As takes only the copy's name (S3-BR-005). The copy keeps the
+ * original's place and reviews, so any other key, such as source_url or
+ * owner_id, is ignored.
+ */
+export interface TargetCopy {
+  name: string;
 }
 
 /**
@@ -251,12 +432,22 @@ export interface TargetResponse {
   platform: string;
   source_url: string;
   ingestion_status: TargetResponseIngestionStatus;
+  place_review_count?: number | null;
+  all_reviews_collected?: boolean;
   created_at: string;
   updated_at: string;
 }
 
 export interface TargetList {
   items: TargetResponse[];
+}
+
+/**
+ * S3-002: the only thing a rename may change is the name (S3-BR-002). Any
+ * other key, such as source_url or owner_id, is ignored.
+ */
+export interface TargetRename {
+  name: string;
 }
 
 export type ListTargetReviewsParams = {
@@ -271,6 +462,25 @@ export type ListTargetReviewsParams = {
    */
   offset?: number;
   around?: string | null;
+  ids?: string[] | null;
+  min_rating?: number | null;
+  max_rating?: number | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  timezone?: string | null;
+};
+
+export type ListQuestionsParams = {
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
+  /**
+   * @minimum 0
+   * @maximum 100000
+   */
+  offset?: number;
 };
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -797,11 +1007,114 @@ export const useDeleteTarget = <TError = ErrorType<ErrorResponse>,
       return useMutation(getDeleteTargetMutationOptions(options), queryClient);
     }
 
+export const getRenameTargetUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}`
+}
+
+/**
+ * S3-002: rename one of your own targets. Only the name changes; the source
+ * URL, reviews and Q&A stay (S3-BR-002). A bad name is a 422; another user's
+ * target is a 404, the same as a missing one (S3-BR-004).
+ * @summary Rename Target
+ */
+export const renameTarget = async (targetId: string,
+    targetRename: TargetRename, options?: Parameters<typeof apiFetch>[1]): Promise<TargetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<TargetResponse>(getRenameTargetUrl(targetId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(targetRename)
+  }
+);}
+
+
+
+
+
+export const getRenameTargetMutationKey = () => ['renameTarget'] as const;
+
+export const getRenameTargetMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameTarget>>, TError,RenameTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renameTarget>>, TError,RenameTargetMutationVariables, TContext> => {
+
+const mutationKey = getRenameTargetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renameTarget>>, RenameTargetMutationVariables> = (props) => {
+          const {targetId,data} = props ?? {};
+
+          return  renameTarget(targetId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenameTargetMutationResult = NonNullable<Awaited<ReturnType<typeof renameTarget>>>
+    export type RenameTargetMutationBody = TargetRename
+    export type RenameTargetMutationError = ErrorType<ErrorResponse>
+    export type RenameTargetMutationVariables = {targetId: string;data: TargetRename}
+
+    /**
+ * S3-002: rename one of your own targets. Only the name changes; the source
+ * URL, reviews and Q&A stay (S3-BR-002). A bad name is a 422; another user's
+ * target is a 404, the same as a missing one (S3-BR-004).
+ * @summary Rename Target
+ */
+export const useRenameTarget = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameTarget>>, TError,RenameTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renameTarget>>,
+        TError,
+        RenameTargetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenameTargetMutationOptions(options), queryClient);
+    }
+
 export const getListTargetReviewsUrl = (targetId: string,
     params?: ListTargetReviewsParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["ids"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -817,9 +1130,18 @@ export const getListTargetReviewsUrl = (targetId: string,
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -881,9 +1203,18 @@ export type ListTargetReviewsQueryError = ErrorType<ErrorResponse>
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -909,9 +1240,18 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -937,9 +1277,18 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -959,9 +1308,18 @@ export function useListTargetReviews<TData = Awaited<ReturnType<typeof listTarge
  * S1-022: one page of a target's saved reviews, through its owner only.
  * Another user's target is a 404, indistinguishable from one that does not exist.
  *
+ * S3-016: min_rating, max_rating, start_date and end_date (see review_filter)
+ * keep only the matching reviews. total then counts the matches, so pages and
+ * "12 of 739" follow the filter. No filter returns every review, as before.
+ *
+ * S3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those
+ * reviews, e.g. an answer's matching_review_ids. An id that is not one of this
+ * target's reviews matches nothing, so another target's or user's review never
+ * comes back; total counts only the ones found.
+ *
  * around: the id of one review. The page that holds it is returned (offset is
  * ignored), so a link to a review can open on the right page. A review that is
- * not in this target is a 404 too.
+ * not in this target, or does not match the filter, is a 404 too.
  *
  * Known limits, accepted for now:
  * - items and total are two queries. A run that commits between them makes
@@ -1114,6 +1472,103 @@ export function useGetTargetSummary<TData = Awaited<ReturnType<typeof getTargetS
 
 
 
+
+export const getCopyTargetUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/copy`
+}
+
+/**
+ * S3-003 Save As: copy one of your own targets into a new, separate one with
+ * its current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is
+ * a 422; another user's target is a 404, the same as a missing one. Either way
+ * nothing is created.
+ * @summary Copy Target
+ */
+export const copyTarget = async (targetId: string,
+    targetCopy: TargetCopy, options?: Parameters<typeof apiFetch>[1]): Promise<TargetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return apiFetch<TargetResponse>(getCopyTargetUrl(targetId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(targetCopy)
+  }
+);}
+
+
+
+
+
+export const getCopyTargetMutationKey = () => ['copyTarget'] as const;
+
+export const getCopyTargetMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyTarget>>, TError,CopyTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof copyTarget>>, TError,CopyTargetMutationVariables, TContext> => {
+
+const mutationKey = getCopyTargetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof copyTarget>>, CopyTargetMutationVariables> = (props) => {
+          const {targetId,data} = props ?? {};
+
+          return  copyTarget(targetId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CopyTargetMutationResult = NonNullable<Awaited<ReturnType<typeof copyTarget>>>
+    export type CopyTargetMutationBody = TargetCopy
+    export type CopyTargetMutationError = ErrorType<ErrorResponse>
+    export type CopyTargetMutationVariables = {targetId: string;data: TargetCopy}
+
+    /**
+ * S3-003 Save As: copy one of your own targets into a new, separate one with
+ * its current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is
+ * a 422; another user's target is a 404, the same as a missing one. Either way
+ * nothing is created.
+ * @summary Copy Target
+ */
+export const useCopyTarget = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyTarget>>, TError,CopyTargetMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof copyTarget>>,
+        TError,
+        CopyTargetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCopyTargetMutationOptions(options), queryClient);
+    }
 
 export const getStartIngestionRunUrl = (targetId: string,) => {
 
@@ -1336,7 +1791,8 @@ export const getAskQuestionUrl = (targetId: string,) => {
 
 /**
  * S2-009: ask one question about one of the user's targets. The answer is
- * built from that target's saved reviews only.
+ * built from that target's saved reviews only. S3-006: the answer is saved
+ * to the target's Q&A history before it is returned.
  * @summary Ask Question
  */
 export const askQuestion = async (targetId: string,
@@ -1405,7 +1861,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * S2-009: ask one question about one of the user's targets. The answer is
- * built from that target's saved reviews only.
+ * built from that target's saved reviews only. S3-006: the answer is saved
+ * to the target's Q&A history before it is returned.
  * @summary Ask Question
  */
 export const useAskQuestion = <TError = ErrorType<ErrorResponse>,
@@ -1417,6 +1874,842 @@ export const useAskQuestion = <TError = ErrorType<ErrorResponse>,
         TContext
       > => {
       return useMutation(getAskQuestionMutationOptions(options), queryClient);
+    }
+
+export const getListQuestionsUrl = (targetId: string,
+    params?: ListQuestionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/targets/${targetId}/questions?${stringifiedParams}` : `/api/v1/targets/${targetId}/questions`
+}
+
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export const listQuestions = async (targetId: string,
+    params?: ListQuestionsParams, options?: Parameters<typeof apiFetch>[1]): Promise<QuestionList> => {
+
+  return apiFetch<QuestionList>(getListQuestionsUrl(targetId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListQuestionsQueryKey = (targetId: string,
+    params?: ListQuestionsParams,) => {
+    return [
+    `/api/v1/targets/${targetId}/questions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListQuestionsQueryOptions = <TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListQuestionsQueryKey(targetId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listQuestions>>> = ({ signal }) => listQuestions(targetId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: targetId !== null && targetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListQuestionsQueryResult = NonNullable<Awaited<ReturnType<typeof listQuestions>>>
+export type ListQuestionsQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params: undefined |  ListQuestionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listQuestions>>,
+          TError,
+          Awaited<ReturnType<typeof listQuestions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listQuestions>>,
+          TError,
+          Awaited<ReturnType<typeof listQuestions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * S3-006, S3-007: one page of the target's saved questions and responses,
+ * oldest first. Paging counts back from the newest question, like a chat:
+ * offset 0 is the latest `limit` questions, offset=limit the ones before them.
+ * total is every saved question, so the caller knows if there are earlier ones.
+ * Another user's target is a 404, indistinguishable from one that does not exist.
+ * @summary List Questions
+ */
+export function useListQuestions<TData = Awaited<ReturnType<typeof listQuestions>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    params?: ListQuestionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listQuestions>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListQuestionsQueryOptions(targetId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getClearQuestionsUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/questions`
+}
+
+/**
+ * S3-006, S3-008: clear the target's Q&A history. The target, its runs and its
+ * reviews stay. Another user's target is a 404.
+ * @summary Clear Questions
+ */
+export const clearQuestions = async (targetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getClearQuestionsUrl(targetId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getClearQuestionsMutationKey = () => ['clearQuestions'] as const;
+
+export const getClearQuestionsMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearQuestions>>, TError,ClearQuestionsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof clearQuestions>>, TError,ClearQuestionsMutationVariables, TContext> => {
+
+const mutationKey = getClearQuestionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof clearQuestions>>, ClearQuestionsMutationVariables> = (props) => {
+          const {targetId} = props ?? {};
+
+          return  clearQuestions(targetId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ClearQuestionsMutationResult = NonNullable<Awaited<ReturnType<typeof clearQuestions>>>
+
+    export type ClearQuestionsMutationError = ErrorType<ErrorResponse>
+    export type ClearQuestionsMutationVariables = {targetId: string}
+
+    /**
+ * S3-006, S3-008: clear the target's Q&A history. The target, its runs and its
+ * reviews stay. Another user's target is a 404.
+ * @summary Clear Questions
+ */
+export const useClearQuestions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearQuestions>>, TError,ClearQuestionsMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof clearQuestions>>,
+        TError,
+        ClearQuestionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getClearQuestionsMutationOptions(options), queryClient);
+    }
+
+export const getCreateStoryUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/stories`
+}
+
+/**
+ * Queue a Review Story for one of the user's targets. Returns at once with the
+ * QUEUED job; the Story tab polls .../stories/latest. Too few reviews is a 409
+ * NOT_ENOUGH_REVIEWS and queues nothing; a story already being made is a 409
+ * STORY_IN_PROGRESS.
+ * @summary Create Story
+ */
+export const createStory = async (targetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ReviewStoryJob> => {
+
+  return apiFetch<ReviewStoryJob>(getCreateStoryUrl(targetId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateStoryMutationKey = () => ['createStory'] as const;
+
+export const getCreateStoryMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStory>>, TError,CreateStoryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createStory>>, TError,CreateStoryMutationVariables, TContext> => {
+
+const mutationKey = getCreateStoryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createStory>>, CreateStoryMutationVariables> = (props) => {
+          const {targetId} = props ?? {};
+
+          return  createStory(targetId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateStoryMutationResult = NonNullable<Awaited<ReturnType<typeof createStory>>>
+
+    export type CreateStoryMutationError = ErrorType<ErrorResponse>
+    export type CreateStoryMutationVariables = {targetId: string}
+
+    /**
+ * Queue a Review Story for one of the user's targets. Returns at once with the
+ * QUEUED job; the Story tab polls .../stories/latest. Too few reviews is a 409
+ * NOT_ENOUGH_REVIEWS and queues nothing; a story already being made is a 409
+ * STORY_IN_PROGRESS.
+ * @summary Create Story
+ */
+export const useCreateStory = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createStory>>, TError,CreateStoryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createStory>>,
+        TError,
+        CreateStoryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateStoryMutationOptions(options), queryClient);
+    }
+
+export const getListStoriesUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/stories`
+}
+
+/**
+ * Every story job of one of the user's targets, newest first.
+ * @summary List Stories
+ */
+export const listStories = async (targetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ReviewStoryList> => {
+
+  return apiFetch<ReviewStoryList>(getListStoriesUrl(targetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListStoriesQueryKey = (targetId: string,) => {
+    return [
+    `/api/v1/targets/${targetId}/stories`
+    ] as const;
+    }
+
+
+export const getListStoriesQueryOptions = <TData = Awaited<ReturnType<typeof listStories>>, TError = ErrorType<ErrorResponse>>(targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStories>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListStoriesQueryKey(targetId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listStories>>> = ({ signal }) => listStories(targetId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: targetId !== null && targetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listStories>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListStoriesQueryResult = NonNullable<Awaited<ReturnType<typeof listStories>>>
+export type ListStoriesQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * Every story job of one of the user's targets, newest first.
+ * @summary List Stories
+ */
+export function useListStories<TData = Awaited<ReturnType<typeof listStories>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStories>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStories>>,
+          TError,
+          Awaited<ReturnType<typeof listStories>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every story job of one of the user's targets, newest first.
+ * @summary List Stories
+ */
+export function useListStories<TData = Awaited<ReturnType<typeof listStories>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStories>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listStories>>,
+          TError,
+          Awaited<ReturnType<typeof listStories>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every story job of one of the user's targets, newest first.
+ * @summary List Stories
+ */
+export function useListStories<TData = Awaited<ReturnType<typeof listStories>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStories>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Every story job of one of the user's targets, newest first.
+ * @summary List Stories
+ */
+export function useListStories<TData = Awaited<ReturnType<typeof listStories>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listStories>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListStoriesQueryOptions(targetId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetLatestStoryUrl = (targetId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/stories/latest`
+}
+
+/**
+ * What the Story tab shows and polls: the latest completed story, and the
+ * newest job when it has not completed (queued, running or failed), so the
+ * previous story stays on screen meanwhile. Both are null when there are none.
+ * @summary Get Latest Story
+ */
+export const getLatestStory = async (targetId: string, options?: Parameters<typeof apiFetch>[1]): Promise<LatestReviewStory> => {
+
+  return apiFetch<LatestReviewStory>(getGetLatestStoryUrl(targetId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLatestStoryQueryKey = (targetId: string,) => {
+    return [
+    `/api/v1/targets/${targetId}/stories/latest`
+    ] as const;
+    }
+
+
+export const getGetLatestStoryQueryOptions = <TData = Awaited<ReturnType<typeof getLatestStory>>, TError = ErrorType<ErrorResponse>>(targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestStory>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLatestStoryQueryKey(targetId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLatestStory>>> = ({ signal }) => getLatestStory(targetId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: targetId !== null && targetId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLatestStory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLatestStoryQueryResult = NonNullable<Awaited<ReturnType<typeof getLatestStory>>>
+export type GetLatestStoryQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * What the Story tab shows and polls: the latest completed story, and the
+ * newest job when it has not completed (queued, running or failed), so the
+ * previous story stays on screen meanwhile. Both are null when there are none.
+ * @summary Get Latest Story
+ */
+export function useGetLatestStory<TData = Awaited<ReturnType<typeof getLatestStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestStory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLatestStory>>,
+          TError,
+          Awaited<ReturnType<typeof getLatestStory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What the Story tab shows and polls: the latest completed story, and the
+ * newest job when it has not completed (queued, running or failed), so the
+ * previous story stays on screen meanwhile. Both are null when there are none.
+ * @summary Get Latest Story
+ */
+export function useGetLatestStory<TData = Awaited<ReturnType<typeof getLatestStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestStory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLatestStory>>,
+          TError,
+          Awaited<ReturnType<typeof getLatestStory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What the Story tab shows and polls: the latest completed story, and the
+ * newest job when it has not completed (queued, running or failed), so the
+ * previous story stays on screen meanwhile. Both are null when there are none.
+ * @summary Get Latest Story
+ */
+export function useGetLatestStory<TData = Awaited<ReturnType<typeof getLatestStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestStory>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * What the Story tab shows and polls: the latest completed story, and the
+ * newest job when it has not completed (queued, running or failed), so the
+ * previous story stays on screen meanwhile. Both are null when there are none.
+ * @summary Get Latest Story
+ */
+export function useGetLatestStory<TData = Awaited<ReturnType<typeof getLatestStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestStory>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLatestStoryQueryOptions(targetId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetStoryUrl = (targetId: string,
+    storyId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/stories/${storyId}`
+}
+
+/**
+ * One completed story, with its quotes. A story that is not finished is a 404:
+ * it has no content yet (see .../stories/latest for its progress).
+ * @summary Get Story
+ */
+export const getStory = async (targetId: string,
+    storyId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ReviewStoryResponse> => {
+
+  return apiFetch<ReviewStoryResponse>(getGetStoryUrl(targetId,storyId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetStoryQueryKey = (targetId: string,
+    storyId: string,) => {
+    return [
+    `/api/v1/targets/${targetId}/stories/${storyId}`
+    ] as const;
+    }
+
+
+export const getGetStoryQueryOptions = <TData = Awaited<ReturnType<typeof getStory>>, TError = ErrorType<ErrorResponse>>(targetId: string,
+    storyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStory>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetStoryQueryKey(targetId,storyId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getStory>>> = ({ signal }) => getStory(targetId,storyId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: targetId !== null && targetId !== undefined && storyId !== null && storyId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetStoryQueryResult = NonNullable<Awaited<ReturnType<typeof getStory>>>
+export type GetStoryQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * One completed story, with its quotes. A story that is not finished is a 404:
+ * it has no content yet (see .../stories/latest for its progress).
+ * @summary Get Story
+ */
+export function useGetStory<TData = Awaited<ReturnType<typeof getStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    storyId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStory>>,
+          TError,
+          Awaited<ReturnType<typeof getStory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One completed story, with its quotes. A story that is not finished is a 404:
+ * it has no content yet (see .../stories/latest for its progress).
+ * @summary Get Story
+ */
+export function useGetStory<TData = Awaited<ReturnType<typeof getStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    storyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStory>>,
+          TError,
+          Awaited<ReturnType<typeof getStory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One completed story, with its quotes. A story that is not finished is a 404:
+ * it has no content yet (see .../stories/latest for its progress).
+ * @summary Get Story
+ */
+export function useGetStory<TData = Awaited<ReturnType<typeof getStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    storyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStory>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * One completed story, with its quotes. A story that is not finished is a 404:
+ * it has no content yet (see .../stories/latest for its progress).
+ * @summary Get Story
+ */
+export function useGetStory<TData = Awaited<ReturnType<typeof getStory>>, TError = ErrorType<ErrorResponse>>(
+ targetId: string,
+    storyId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStory>>, TError, TData>>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetStoryQueryOptions(targetId,storyId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeleteStoryUrl = (targetId: string,
+    storyId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/stories/${storyId}`
+}
+
+/**
+ * Delete one story. One that is still being made is a 409 STORY_IN_PROGRESS:
+ * the worker is writing it.
+ * @summary Delete Story
+ */
+export const deleteStory = async (targetId: string,
+    storyId: string, options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+
+  return apiFetch<void>(getDeleteStoryUrl(targetId,storyId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteStoryMutationKey = () => ['deleteStory'] as const;
+
+export const getDeleteStoryMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteStory>>, TError,DeleteStoryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteStory>>, TError,DeleteStoryMutationVariables, TContext> => {
+
+const mutationKey = getDeleteStoryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteStory>>, DeleteStoryMutationVariables> = (props) => {
+          const {targetId,storyId} = props ?? {};
+
+          return  deleteStory(targetId,storyId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteStoryMutationResult = NonNullable<Awaited<ReturnType<typeof deleteStory>>>
+
+    export type DeleteStoryMutationError = ErrorType<ErrorResponse>
+    export type DeleteStoryMutationVariables = {targetId: string;storyId: string}
+
+    /**
+ * Delete one story. One that is still being made is a 409 STORY_IN_PROGRESS:
+ * the worker is writing it.
+ * @summary Delete Story
+ */
+export const useDeleteStory = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteStory>>, TError,DeleteStoryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteStory>>,
+        TError,
+        DeleteStoryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteStoryMutationOptions(options), queryClient);
+    }
+
+export const getRetryStoryUrl = (targetId: string,
+    storyId: string,) => {
+
+
+
+
+  return `/api/v1/targets/${targetId}/stories/${storyId}/retry`
+}
+
+/**
+ * Queue a failed story again. The worker keeps the steps that already
+ * finished, so the model calls that worked are not paid for twice. Only the
+ * newest story can be retried, if it failed (409 otherwise).
+ * @summary Retry Story
+ */
+export const retryStory = async (targetId: string,
+    storyId: string, options?: Parameters<typeof apiFetch>[1]): Promise<ReviewStoryJob> => {
+
+  return apiFetch<ReviewStoryJob>(getRetryStoryUrl(targetId,storyId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRetryStoryMutationKey = () => ['retryStory'] as const;
+
+export const getRetryStoryMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryStory>>, TError,RetryStoryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryStory>>, TError,RetryStoryMutationVariables, TContext> => {
+
+const mutationKey = getRetryStoryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryStory>>, RetryStoryMutationVariables> = (props) => {
+          const {targetId,storyId} = props ?? {};
+
+          return  retryStory(targetId,storyId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryStoryMutationResult = NonNullable<Awaited<ReturnType<typeof retryStory>>>
+
+    export type RetryStoryMutationError = ErrorType<ErrorResponse>
+    export type RetryStoryMutationVariables = {targetId: string;storyId: string}
+
+    /**
+ * Queue a failed story again. The worker keeps the steps that already
+ * finished, so the model calls that worked are not paid for twice. Only the
+ * newest story can be retried, if it failed (409 otherwise).
+ * @summary Retry Story
+ */
+export const useRetryStory = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryStory>>, TError,RetryStoryMutationVariables, TContext>, request?: SecondParameter<typeof apiFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof retryStory>>,
+        TError,
+        RetryStoryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetryStoryMutationOptions(options), queryClient);
     }
 
 export const getHealthUrl = () => {

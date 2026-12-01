@@ -1,9 +1,11 @@
 // Test factories: build a valid backend object in one line, overriding only the
 // fields a test cares about. Every test uses these, so a new field on a type
 // is added here once instead of in every test file.
+import storyJson from "../../../contracts/review_story_restaurant.json";
 import type { IngestionRun } from "@/lib/ingestion-runs";
 import type { Review, ReviewPage } from "@/lib/reviews";
 import type { Target } from "@/lib/targets";
+import type { ReviewStory } from "@/lib/story";
 
 export function ingestionRun(overrides: Partial<IngestionRun> = {}): IngestionRun {
   return {
@@ -17,6 +19,7 @@ export function ingestionRun(overrides: Partial<IngestionRun> = {}): IngestionRu
     reviews_ingested: 0,
     reviews_rejected: 0,
     reviews_duplicate: 0,
+    reviews_updated: 0,
     error_code: null,
     ...overrides,
   };
@@ -56,3 +59,13 @@ export function target(overrides: Partial<Target> = {}): Target {
     ...overrides,
   };
 }
+
+// The contract's example story (contracts/review_story_restaurant.json). JSON types its
+// literals as plain strings and numbers, so those are restated; the backend's contract
+// test checks the file itself.
+export const STORY: ReviewStory = {
+  ...storyJson,
+  status: "COMPLETED",
+  error_code: null,
+  content: { ...storyJson.content, schema_version: 1 },
+};

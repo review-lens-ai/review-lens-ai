@@ -280,6 +280,83 @@
             "description": "Not Found"
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "targets"
+        ],
+        "summary": "Rename Target",
+        "description": "S3-002: rename one of your own targets. Only the name changes; the source\nURL, reviews and Q&A stay (S3-BR-002). A bad name is a 422; another user's\ntarget is a 404, the same as a missing one (S3-BR-004).",
+        "operationId": "rename_target",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetRename"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
       }
     },
     "/api/v1/targets/{target_id}/reviews": {
@@ -288,7 +365,7 @@
           "targets"
         ],
         "summary": "List Target Reviews",
-        "description": "S1-022: one page of a target's saved reviews, through its owner only.\nAnother user's target is a 404, indistinguishable from one that does not exist.\n\naround: the id of one review. The page that holds it is returned (offset is\nignored), so a link to a review can open on the right page. A review that is\nnot in this target is a 404 too.\n\nKnown limits, accepted for now:\n- items and total are two queries. A run that commits between them makes\n  total count reviews the page did not see.\n- A run that finishes while someone pages shifts the rows, so the next page\n  can repeat a few reviews. The UI goes back to page 1 when a run finishes.\n- Future: one repository method that checks the owner once and returns\n  (rows, total) would save a round trip and could read both in one snapshot.",
+        "description": "S1-022: one page of a target's saved reviews, through its owner only.\nAnother user's target is a 404, indistinguishable from one that does not exist.\n\nS3-016: min_rating, max_rating, start_date and end_date (see review_filter)\nkeep only the matching reviews. total then counts the matches, so pages and\n\"12 of 739\" follow the filter. No filter returns every review, as before.\n\nS3-014: ids (repeated, ?ids=a&ids=b, at most MAX_REVIEW_IDS) keeps only those\nreviews, e.g. an answer's matching_review_ids. An id that is not one of this\ntarget's reviews matches nothing, so another target's or user's review never\ncomes back; total counts only the ones found.\n\naround: the id of one review. The page that holds it is returned (offset is\nignored), so a link to a review can open on the right page. A review that is\nnot in this target, or does not match the filter, is a 404 too.\n\nKnown limits, accepted for now:\n- items and total are two queries. A run that commits between them makes\n  total count reviews the page did not see.\n- A run that finishes while someone pages shifts the rows, so the next page\n  can repeat a few reviews. The UI goes back to page 1 when a run finishes.\n- Future: one repository method that checks the owner once and returns\n  (rows, total) would save a round trip and could read both in one snapshot.",
         "operationId": "list_target_reviews",
         "security": [
           {
@@ -345,6 +422,114 @@
                 }
               ],
               "title": "Around"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Rating"
+            }
+          },
+          {
+            "name": "max_rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Rating"
+            }
+          },
+          {
+            "name": "start_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "name": "end_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "name": "timezone",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Timezone"
             }
           }
         ],
@@ -424,6 +609,85 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReviewSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/targets/{target_id}/copy": {
+      "post": {
+        "tags": [
+          "targets"
+        ],
+        "summary": "Copy Target",
+        "description": "S3-003 Save As: copy one of your own targets into a new, separate one with\nits current reviews and no Q&A history (S3-BR-005, S3-BR-006). A bad name is\na 422; another user's target is a 404, the same as a missing one. Either way\nnothing is created.",
+        "operationId": "copy_target",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetCopy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetResponse"
                 }
               }
             }
@@ -615,7 +879,7 @@
           "questions"
         ],
         "summary": "Ask Question",
-        "description": "S2-009: ask one question about one of the user's targets. The answer is\nbuilt from that target's saved reviews only.",
+        "description": "S2-009: ask one question about one of the user's targets. The answer is\nbuilt from that target's saved reviews only. S3-006: the answer is saved\nto the target's Q&A history before it is returned.",
         "operationId": "ask_question",
         "security": [
           {
@@ -706,6 +970,620 @@
             "description": "Service Unavailable"
           }
         }
+      },
+      "get": {
+        "tags": [
+          "questions"
+        ],
+        "summary": "List Questions",
+        "description": "S3-006, S3-007: one page of the target's saved questions and responses,\noldest first. Paging counts back from the newest question, like a chat:\noffset 0 is the latest `limit` questions, offset=limit the ones before them.\ntotal is every saved question, so the caller knows if there are earlier ones.\nAnother user's target is a 404, indistinguishable from one that does not exist.",
+        "operationId": "list_questions",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "questions"
+        ],
+        "summary": "Clear Questions",
+        "description": "S3-006, S3-008: clear the target's Q&A history. The target, its runs and its\nreviews stay. Another user's target is a 404.",
+        "operationId": "clear_questions",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/targets/{target_id}/stories": {
+      "post": {
+        "tags": [
+          "stories"
+        ],
+        "summary": "Create Story",
+        "description": "Queue a Review Story for one of the user's targets. Returns at once with the\nQUEUED job; the Story tab polls .../stories/latest. Too few reviews is a 409\nNOT_ENOUGH_REVIEWS and queues nothing; a story already being made is a 409\nSTORY_IN_PROGRESS.",
+        "operationId": "create_story",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStoryJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "stories"
+        ],
+        "summary": "List Stories",
+        "description": "Every story job of one of the user's targets, newest first.",
+        "operationId": "list_stories",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStoryList"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/targets/{target_id}/stories/latest": {
+      "get": {
+        "tags": [
+          "stories"
+        ],
+        "summary": "Get Latest Story",
+        "description": "What the Story tab shows and polls: the latest completed story, and the\nnewest job when it has not completed (queued, running or failed), so the\nprevious story stays on screen meanwhile. Both are null when there are none.",
+        "operationId": "get_latest_story",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestReviewStory"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/v1/targets/{target_id}/stories/{story_id}": {
+      "get": {
+        "tags": [
+          "stories"
+        ],
+        "summary": "Get Story",
+        "description": "One completed story, with its quotes. A story that is not finished is a 404:\nit has no content yet (see .../stories/latest for its progress).",
+        "operationId": "get_story",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          },
+          {
+            "name": "story_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Story Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStoryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "stories"
+        ],
+        "summary": "Delete Story",
+        "description": "Delete one story. One that is still being made is a 409 STORY_IN_PROGRESS:\nthe worker is writing it.",
+        "operationId": "delete_story",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          },
+          {
+            "name": "story_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Story Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/targets/{target_id}/stories/{story_id}/retry": {
+      "post": {
+        "tags": [
+          "stories"
+        ],
+        "summary": "Retry Story",
+        "description": "Queue a failed story again. The worker keeps the steps that already\nfinished, so the model calls that worked are not paid for twice. Only the\nnewest story can be retried, if it failed (409 otherwise).",
+        "operationId": "retry_story",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Target Id"
+            }
+          },
+          {
+            "name": "story_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Story Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStoryJob"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        }
       }
     },
     "/health": {
@@ -781,6 +1659,14 @@
             },
             "type": "array",
             "title": "Evidence"
+          },
+          "matching_review_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Matching Review Ids"
           },
           "context": {
             "$ref": "#/components/schemas/AnswerContext"
@@ -954,6 +1840,66 @@
         ],
         "title": "FieldIssue"
       },
+      "Finding": {
+        "properties": {
+          "mentions": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Mentions"
+          },
+          "low_rated_mentions": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Low Rated Mentions"
+          },
+          "average_rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Rating"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Description"
+          },
+          "review_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "title": "Review Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mentions",
+          "low_rated_mentions",
+          "average_rating",
+          "label",
+          "description",
+          "review_ids"
+        ],
+        "title": "Finding",
+        "description": "A labelled complaint or praise (model call 2), with its counts (SQL)."
+      },
       "IngestionRunResponse": {
         "properties": {
           "id": {
@@ -1026,6 +1972,11 @@
             "type": "integer",
             "title": "Reviews Duplicate"
           },
+          "reviews_updated": {
+            "type": "integer",
+            "title": "Reviews Updated",
+            "default": 0
+          },
           "error_code": {
             "anyOf": [
               {
@@ -1083,6 +2034,114 @@
         "title": "LatestIngestionRun",
         "description": "`run` is None when the target has never been ingested.\n\n`skipped_reasons` explains the run's skipped records, most common reason\nfirst. It is empty when nothing was skipped. Counts only: the skipped\nrecords themselves are never sent."
       },
+      "LatestReviewStory": {
+        "properties": {
+          "story": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStoryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewStoryJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "story",
+          "job"
+        ],
+        "title": "LatestReviewStory",
+        "description": "What the Story tab shows and polls (GET .../stories/latest).\n\nstory: the latest COMPLETED story, or None when there has never been one.\njob:   the newest job when it has not completed (QUEUED, RUNNING or FAILED), so\n       the tab can show \"generating\" or \"failed, try again\" above the previous\n       story. None when the newest job is `story` itself, or there are no jobs."
+      },
+      "Phase": {
+        "properties": {
+          "mentions": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Mentions"
+          },
+          "low_rated_mentions": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Low Rated Mentions"
+          },
+          "average_rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Rating"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Position"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "keywords": {
+            "items": {
+              "type": "string",
+              "maxLength": 40,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Keywords"
+          },
+          "narration": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Narration"
+          },
+          "pain_points": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Pain Points"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mentions",
+          "low_rated_mentions",
+          "average_rating",
+          "position",
+          "name",
+          "keywords",
+          "narration",
+          "pain_points"
+        ],
+        "title": "Phase",
+        "description": "One step of a customer's visit (model call 1), with its counts (SQL)."
+      },
       "QuestionCreate": {
         "properties": {
           "question": {
@@ -1095,6 +2154,68 @@
           "question"
         ],
         "title": "QuestionCreate"
+      },
+      "QuestionList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "QuestionList",
+        "description": "One page of a target's Q&A history, oldest first. offset counts back from\nthe newest question, so offset 0 is the latest `limit` questions."
+      },
+      "QuestionResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "response": {
+            "$ref": "#/components/schemas/AnswerResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "created_at",
+          "response"
+        ],
+        "title": "QuestionResponse",
+        "description": "S3-006: one saved question and the response the user saw, evidence read\nback from the target's reviews (QuestionRepository.list_for_target)."
       },
       "RatingCount": {
         "properties": {
@@ -1248,6 +2369,174 @@
         ],
         "title": "ReviewResponse"
       },
+      "ReviewStoryJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "COMPLETED",
+              "FAILED"
+            ],
+            "title": "Status"
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Queued At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "MODEL_UNAVAILABLE",
+                  "INVALID_MODEL_REPLY",
+                  "TIMEOUT",
+                  "UNEXPECTED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "target_id",
+          "status",
+          "queued_at",
+          "started_at",
+          "finished_at",
+          "error_code"
+        ],
+        "title": "ReviewStoryJob",
+        "description": "One story generation, as the API reports it (like IngestionRunResponse)."
+      },
+      "ReviewStoryList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewStoryJob"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ReviewStoryList",
+        "description": "Every job of a target, newest first. A target has few, so not paginated."
+      },
+      "ReviewStoryResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Target Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "COMPLETED",
+            "title": "Status"
+          },
+          "queued_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Queued At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "error_code": {
+            "type": "null",
+            "title": "Error Code"
+          },
+          "content": {
+            "$ref": "#/components/schemas/StoryContent"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceReview"
+            },
+            "type": "array",
+            "title": "Quotes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "target_id",
+          "status",
+          "queued_at",
+          "started_at",
+          "finished_at",
+          "error_code",
+          "content",
+          "quotes"
+        ],
+        "title": "ReviewStoryResponse",
+        "description": "A finished story. Only a COMPLETED job has content."
+      },
       "ReviewSummary": {
         "properties": {
           "review_count": {
@@ -1334,6 +2623,89 @@
         "title": "SkippedReason",
         "description": "How many of a run's records were skipped for one reason (S2-007)."
       },
+      "StoryContent": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "default": 1
+          },
+          "review_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Review Count"
+          },
+          "average_rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Rating"
+          },
+          "headline": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Headline"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Summary"
+          },
+          "keep_doing": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Keep Doing"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/Phase"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "minItems": 3,
+            "title": "Phases"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "review_count",
+          "average_rating",
+          "headline",
+          "summary",
+          "keep_doing",
+          "phases"
+        ],
+        "title": "StoryContent"
+      },
+      "TargetCopy": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TargetCopy",
+        "description": "S3-003: Save As takes only the copy's name (S3-BR-005). The copy keeps the\noriginal's place and reviews, so any other key, such as source_url or\nowner_id, is ignored."
+      },
       "TargetCreate": {
         "properties": {
           "name": {
@@ -1368,6 +2740,20 @@
           "items"
         ],
         "title": "TargetList"
+      },
+      "TargetRename": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TargetRename",
+        "description": "S3-002: the only thing a rename may change is the name (S3-BR-002). Any\nother key, such as source_url or owner_id, is ignored."
       },
       "TargetResponse": {
         "properties": {
@@ -1405,6 +2791,22 @@
               }
             ],
             "title": "Ingestion Status"
+          },
+          "place_review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Review Count"
+          },
+          "all_reviews_collected": {
+            "type": "boolean",
+            "title": "All Reviews Collected",
+            "default": false
           },
           "created_at": {
             "type": "string",

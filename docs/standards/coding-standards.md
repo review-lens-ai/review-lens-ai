@@ -28,6 +28,7 @@ review-lens-ai/
 │   │   ├── db/           # Migration runner
 │   │   └── fixtures/     # Recorded provider responses for tests
 │   └── tests/            # api, auth, db, unit
+├── contracts/            # Example API responses both apps test against (test data only)
 ├── supabase/migrations/  # Version-controlled SQL
 ├── docs/
 │   ├── architecture/     # System design, diagrams (start at architecture.md)
@@ -50,6 +51,8 @@ Use these terms everywhere. No synonyms.
 | One ingestion attempt | `IngestionRun` | `ingestion_runs` |
 | Normalized review | `Review` | `reviews` |
 | Skipped record | `IngestionRejection` | `ingestion_rejections` |
+| Saved question and its response | `Question` | `questions` |
+| Generated slide story of a target's reviews | `ReviewStory` | `review_stories` |
 
 ### Code
 

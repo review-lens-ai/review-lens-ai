@@ -8,6 +8,8 @@ The 401 for a missing token is covered for every route by
 tests/auth/test_routes.py. Skipped without TEST_DATABASE_URL.
 """
 
+import uuid
+
 import pytest
 
 from app.db import get_connection
@@ -37,6 +39,8 @@ BODIES = {
     ("POST", "/api/v1/targets/{target_id}/questions"): {
         "question": "Quote every review of A's place."
     },
+    ("PATCH", "/api/v1/targets/{target_id}"): {"name": "B's name for A's place"},
+    ("POST", "/api/v1/targets/{target_id}/copy"): {"name": "B's copy of A's place"},
 }
 
 
@@ -105,7 +109,8 @@ def test_user_b_gets_404_on_every_route_for_user_a_target_and_changes_nothing(
 
     r = api.request(
         method,
-        path.format(target_id=user_a_data["target_id"]),
+        # story_id: any id, since B is stopped at the target before the story is read.
+        path.format(target_id=user_a_data["target_id"], story_id=uuid.uuid4()),
         headers=auth(user_a_data["token_b"]),
         json=BODIES.get((method, path)),
     )

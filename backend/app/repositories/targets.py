@@ -9,6 +9,9 @@ One exception: get_for_run is for the ingestion worker (app/worker.py), which
 works from a run id, not from a request. The run was created by
 IngestionRunRepository.create_run, which checked ownership first. Never call
 get_for_run with an id that came from a request.
+
+One other module writes analysis_targets: repositories/target_copies.py (S3-003
+Save As), which follows the same owner_id rule.
 """
 
 from uuid import UUID
@@ -30,7 +33,19 @@ _LATEST_STATUS = """
       limit 1) as ingestion_status
 """
 
-_COLUMNS = f"t.id, t.name, t.platform, t.source_url, t.created_at, t.updated_at, {_LATEST_STATUS}"
+# S3-009: how many reviews the provider lists for the place (from the place details
+# the first page brought), and whether every older review has been collected.
+_COVERAGE = """
+    case when jsonb_typeof(t.source_metadata -> 'review_count') = 'number'
+         then (t.source_metadata ->> 'review_count')::numeric::integer
+    end as place_review_count,
+    t.all_reviews_collected
+"""
+
+_COLUMNS = (
+    "t.id, t.name, t.platform, t.source_url, t.created_at, t.updated_at, "
+    f"{_LATEST_STATUS}, {_COVERAGE}"
+)
 
 
 class DuplicatePlaceError(ConflictError):
@@ -116,12 +131,32 @@ class TargetRepository:
         if row is None:
             raise NotFoundError("Target not found.")
 
+    def rename_owned(
+        self, target_id: UUID | str, owner_id: UUID | str, name: str
+    ) -> dict:
+        """S3-002: change only the name of a target `owner_id` owns, and return it.
+        The source URL, runs, reviews and Q&A stay as they are (S3-BR-002);
+        updated_at is set by the analysis_targets_set_updated_at trigger.
+        NotFoundError for another user's target or a missing one (S3-BR-004)."""
+        row = self._conn.execute(
+            """
+            update public.analysis_targets set name = %s
+             where id = %s and owner_id = %s
+            returning id
+            """,
+            (name, target_id, owner_id),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("Target not found.")
+        return self.get_owned(row["id"], owner_id)
+
     def get_for_run(self, run_id: UUID | str) -> dict:
         """The target an ingestion run belongs to, with its owner. Worker only:
         see the module docstring. NotFoundError if the run does not exist."""
         row = self._conn.execute(
             """
-            select t.id, t.owner_id, t.platform, t.source_url, t.source_place_id
+            select t.id, t.owner_id, t.platform, t.source_url, t.source_place_id,
+                   t.older_page_token, t.all_reviews_collected
               from public.ingestion_runs r
               join public.analysis_targets t on t.id = r.target_id
              where r.id = %s
@@ -167,6 +202,28 @@ class TargetRepository:
             returning id
             """,
             (Jsonb(details), target_id, owner_id),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("Target not found.")
+
+    def save_older_cursor(
+        self,
+        target_id: UUID | str,
+        owner_id: UUID | str,
+        page_token: str | None,
+        all_collected: bool,
+    ) -> None:
+        """S3-009: where the next refresh continues collecting older reviews
+        (older_page_token), and whether there are none left (all_reviews_collected).
+        The worker writes it with the run's reviews, in one transaction."""
+        row = self._conn.execute(
+            """
+            update public.analysis_targets
+               set older_page_token = %s, all_reviews_collected = %s
+             where id = %s and owner_id = %s
+            returning id
+            """,
+            (page_token, all_collected, target_id, owner_id),
         ).fetchone()
         if row is None:
             raise NotFoundError("Target not found.")

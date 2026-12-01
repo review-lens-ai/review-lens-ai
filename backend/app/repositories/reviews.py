@@ -15,12 +15,20 @@ Rules this module enforces:
   RUNNING (InvalidRunTransitionError otherwise), so nothing can be added to a run
   that is queued or already finished. Ownership is checked first, so another
   user's run is a 404 whatever its state.
-- DUPLICATES: a review whose source_review_id this target already has is skipped,
-  and the first copy wins. Reviews with no source_review_id are always saved.
+- DUPLICATES (S3-011): a review is the same source review when it has the same
+  source_review_id (SerpApi's review_id) within the target; the unique key
+  reviews_target_id_source_review_id_key enforces it. A re-fetched review never
+  gets a second row, however many refreshes return it. A review with no
+  source_review_id is always saved: nothing proves it is a duplicate, and SerpApi
+  sends a review_id with every review.
+- EDITS (S3-010): a re-fetched review whose text, rating or edit date
+  (source_metadata.edited_at) changed is updated in place, and its embedding
+  cleared so the EMBED step redoes it. run_id keeps the run that first saw it.
+  Anything else is left exactly as it was.
 - COUNTS: bulk_insert returns the rows actually inserted, so a run never reports
   reviews it did not store.
-- HISTORY: nothing here updates or deletes reviews, so a failed run cannot remove
-  what earlier runs saved.
+- HISTORY: nothing here deletes reviews, and the only update is EDITS, inside the
+  run's transaction, so a failed run cannot remove or change what earlier runs saved.
 - ACTIVE DATASET (S2-008): a target's dataset is every review saved for it, from
   every run (`where target_id = %s`). The reviews list, the summary and the Q&A
   context all read that same set, so the numbers on the Summary tab describe exactly
@@ -28,6 +36,7 @@ Rules this module enforces:
   the raw provider pages, the browser, or the model.
 """
 
+from dataclasses import dataclass
 from uuid import UUID
 
 import psycopg
@@ -38,11 +47,65 @@ from app.repositories.ingestion_runs import InvalidRunTransitionError
 from app.repositories.targets import TargetRepository
 from app.schemas.reviews import ReviewCreate
 from app.services.normalize_reviews import RejectedRecord
+from app.services.qa.tools.review_filter import ReviewFilter
 
 # The order of a target's reviews: newest first. The list and page_offset_of both use
 # it, so a link to a review opens on the page the list would show it on.
 # id last: pages never overlap or skip a review.
 NEWEST_FIRST = "reviewed_at desc nulls last, created_at desc, id"
+
+# No filter: every review of the target.
+_ALL = ReviewFilter()
+
+
+def where_clause(
+    target_id: UUID | str,
+    review_filter: ReviewFilter,
+    review_ids: list[UUID] | None = None,
+) -> tuple[str, list]:
+    """SQL after "where", and its parameters, for one target and one filter.
+
+    The one definition of a filter, shared by the reviews list (S3-016) and the
+    Q&A tools (review_search), so both mean the same thing by "1 to 2 stars" or
+    "reviewed since". target_id is always the first condition and is never taken
+    from the filter. Every condition is ANDed. A review with no date never matches
+    a date condition (reviewed_at is NULL, and NULL >= x is not true).
+
+    review_ids (S3-014) keeps only those reviews, e.g. the ones behind one Q&A
+    answer. It is a separate argument, not a ReviewFilter field, because
+    ReviewFilter is also the model's search tool schema. An id of another target
+    simply matches nothing, since target_id is still the first condition.
+    """
+    conditions = ["target_id = %s"]
+    params: list = [target_id]
+    if review_ids is not None:
+        conditions.append("id = any(%s::uuid[])")
+        params.append([str(review_id) for review_id in review_ids])
+    if review_filter.keywords is not None:
+        # websearch_to_tsquery accepts any text: it never raises on odd input.
+        conditions.append("search_vector @@ websearch_to_tsquery('english', %s)")
+        params.append(review_filter.keywords)
+    if review_filter.min_rating is not None:
+        conditions.append("rating >= %s")
+        params.append(review_filter.min_rating)
+    if review_filter.max_rating is not None:
+        conditions.append("rating <= %s")
+        params.append(review_filter.max_rating)
+    if review_filter.since is not None:
+        conditions.append("reviewed_at >= %s")
+        params.append(review_filter.since)
+    if review_filter.until is not None:
+        conditions.append("reviewed_at < %s")
+        params.append(review_filter.until)
+    return " and ".join(conditions), params
+
+
+@dataclass(frozen=True)
+class SavedCounts:
+    """What save_reviews did with a batch. The rest were duplicates left as they were."""
+
+    inserted: int  # new reviews
+    updated: int  # reviews already saved that were edited on the source (S3-010)
 
 
 def aggregate(conn: psycopg.Connection, where: str, params: list | tuple) -> dict:
@@ -50,7 +113,7 @@ def aggregate(conn: psycopg.Connection, where: str, params: list | tuple) -> dic
 
     The one place these numbers are calculated. The summary card and the briefing
     call it for a whole target (summary_for_target); the Q&A tools call it for a
-    filtered subset (review_search.where_clause). So a tool's numbers for "every
+    filtered subset (where_clause). So a tool's numbers for "every
     review" always match the screen.
 
     `where` is SQL written by our code, never by a user or the model; values go in
@@ -105,18 +168,44 @@ class ReviewRepository:
         reviews: list[ReviewCreate],
     ) -> int:
         """Save a run's reviews, all or nothing. Returns how many were new."""
+        return self.save_reviews(run_id, target_id, owner_id, reviews).inserted
+
+    def save_reviews(
+        self,
+        run_id: UUID | str,
+        target_id: UUID | str,
+        owner_id: UUID | str,
+        reviews: list[ReviewCreate],
+    ) -> SavedCounts:
+        """Save a run's reviews, all or nothing: insert new ones, update edited
+        ones (S3-010), leave the rest. Returns how many were inserted and updated."""
         self._require_owned_run(run_id, target_id, owner_id)
-        saved = 0
+        inserted = updated = 0
         with self._conn.transaction():
             for review in reviews:
-                saved += self._conn.execute(
+                row = self._conn.execute(
                     """
                     insert into public.reviews (
                         target_id, run_id, rating, review_text, mapping_version,
                         reviewed_at, source_review_id, source_url, source_metadata
                     )
                     values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    on conflict (target_id, source_review_id) do nothing
+                    on conflict (target_id, source_review_id) do update
+                       set rating = excluded.rating,
+                           review_text = excluded.review_text,
+                           mapping_version = excluded.mapping_version,
+                           reviewed_at = excluded.reviewed_at,
+                           source_url = excluded.source_url,
+                           source_metadata = excluded.source_metadata,
+                           embedding = null
+                     where (reviews.rating, reviews.review_text,
+                            reviews.source_metadata ->> 'edited_at')
+                           is distinct from
+                           (excluded.rating, excluded.review_text,
+                            excluded.source_metadata ->> 'edited_at')
+                    -- xmax is 0 for a row this statement inserted, not for one
+                    -- it updated. A duplicate that did not change returns no row.
+                    returning (xmax = 0) as inserted
                     """,
                     (
                         target_id,
@@ -129,8 +218,14 @@ class ReviewRepository:
                         review.source_url,
                         Jsonb(review.source_metadata),
                     ),
-                ).rowcount
-        return saved
+                ).fetchone()
+                if row is None:
+                    continue
+                if row["inserted"]:
+                    inserted += 1
+                else:
+                    updated += 1
+        return SavedCounts(inserted=inserted, updated=updated)
 
     def save_rejections(
         self,
@@ -158,21 +253,25 @@ class ReviewRepository:
         *,
         limit: int | None = None,
         offset: int = 0,
+        review_filter: ReviewFilter = _ALL,
+        review_ids: list[UUID] | None = None,
     ) -> list[dict]:
         """Reviews of a target the user owns, newest first; otherwise NotFoundError.
-        limit=None returns them all."""
+        limit=None returns them all. review_filter (S3-016) and review_ids (S3-014)
+        keep only the matching reviews; they only read, never change a review."""
         self._targets.get_owned(target_id, owner_id)
+        where, params = where_clause(target_id, review_filter, review_ids)
         return self._conn.execute(
             f"""
             select id, target_id, run_id, rating, review_text, mapping_version,
                    reviewed_at, source_review_id, source_url, source_metadata,
                    created_at
               from public.reviews
-             where target_id = %s
+             where {where}
              order by {NEWEST_FIRST}
              limit %s offset %s
             """,
-            (target_id, limit, offset),
+            [*params, limit, offset],
         ).fetchall()
 
     def page_offset_of(
@@ -182,33 +281,71 @@ class ReviewRepository:
         review_id: UUID | str,
         *,
         limit: int,
+        review_filter: ReviewFilter = _ALL,
+        review_ids: list[UUID] | None = None,
     ) -> int:
         """Offset of the page that holds one review, in the same order as
-        list_for_target. NotFoundError if the target is not the user's or the
-        review is not in it (the two look the same to the caller)."""
+        list_for_target with the same filter. NotFoundError if the target is not the
+        user's or the review is not in it, or does not match the filter (the cases
+        look the same to the caller)."""
         self._targets.get_owned(target_id, owner_id)
+        where, params = where_clause(target_id, review_filter, review_ids)
         row = self._conn.execute(
             f"""
             select position from (
               select id,
                      row_number() over (order by {NEWEST_FIRST}) - 1 as position
                 from public.reviews
-               where target_id = %s
+               where {where}
             ) ranked
              where id = %s
             """,
-            (target_id, review_id),
+            [*params, review_id],
         ).fetchone()
         if row is None:
             raise NotFoundError("Review not found.")
         return row["position"] // limit * limit
 
-    def count_for_target(self, target_id: UUID | str, owner_id: UUID | str) -> int:
-        """How many reviews a target the user owns has; otherwise NotFoundError."""
+    def seen_review_ids_for_target(
+        self, target_id: UUID | str, owner_id: UUID | str
+    ) -> set[str]:
+        """S3-009: every source review_id this target has seen, saved or rejected,
+        so a refresh knows where the reviews it already has begin. A rating-only
+        review is rejected on every run; without the rejections here, a page that
+        holds one would never count as already seen. NotFoundError if the user
+        does not own the target."""
         self._targets.get_owned(target_id, owner_id)
+        rows = self._conn.execute(
+            """
+            select source_review_id as review_id
+              from public.reviews
+             where target_id = %(target)s and source_review_id is not null
+            union
+            select j.raw_record ->> 'review_id'
+              from public.ingestion_rejections j
+              join public.ingestion_runs r on r.id = j.run_id
+             where r.target_id = %(target)s
+               and jsonb_typeof(j.raw_record) = 'object'
+               and j.raw_record ->> 'review_id' is not null
+            """,
+            {"target": target_id},
+        ).fetchall()
+        return {row["review_id"] for row in rows}
+
+    def count_for_target(
+        self,
+        target_id: UUID | str,
+        owner_id: UUID | str,
+        review_filter: ReviewFilter = _ALL,
+        review_ids: list[UUID] | None = None,
+    ) -> int:
+        """How many reviews a target the user owns has, or how many match
+        review_filter and review_ids; otherwise NotFoundError."""
+        self._targets.get_owned(target_id, owner_id)
+        where, params = where_clause(target_id, review_filter, review_ids)
         return self._conn.execute(
-            "select count(*) as total from public.reviews where target_id = %s",
-            (target_id,),
+            f"select count(*) as total from public.reviews where {where}",
+            params,
         ).fetchone()["total"]
 
     def summary_for_target(self, target_id: UUID | str, owner_id: UUID | str) -> dict:

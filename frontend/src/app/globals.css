@@ -39,7 +39,23 @@
   --sidebar-ring: oklch(0.488 0.243 264.376);
 }
 
+/* Review Story slide panels (StorySlides). Each panel carries its own deep color, the same
+   in light and dark themes, so its light text keeps WCAG AA contrast (muted text, 72% of
+   paper, is 4.9:1 or more on every panel). Gap panels run from brick (the biggest gap) to
+   ochre (the smallest). */
+:root {
+  --story-paper: #f7f6f3;
+  --story-ink: #18212f;
+  --story-forest: #1e3a31;
+  --story-sage: #b7d3c0;
+  --story-gap-high: #7a2b23;
+  --story-gap-low: #3a2e2a; /* warm charcoal: the smallest gap, least urgent */
+}
+
 @theme inline {
+  --color-story-paper: var(--story-paper);
+  --color-story-sage: var(--story-sage);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 
@@ -98,4 +114,14 @@
   50% {
     box-shadow: 0 0 18px 4px var(--color-primary);
   }
+}
+
+/* A slide panel: its color (--panel, set per slide) with a slight lift toward the top. */
+@utility story-panel {
+  background-color: var(--panel);
+  background-image: linear-gradient(
+    170deg,
+    color-mix(in oklch, var(--panel), var(--story-paper) 7%) 0%,
+    var(--panel) 55%
+  );
 }

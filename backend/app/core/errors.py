@@ -39,6 +39,30 @@ class ConflictError(AppError):
     message = "That can't be done right now. Please try again in a moment."
 
 
+class NotEnoughReviewsError(ConflictError):
+    """Review Story: the target has fewer saved reviews than STORY_MIN_REVIEWS, so
+    no story job is queued."""
+
+    code = "NOT_ENOUGH_REVIEWS"
+    message = "This analysis needs more reviews before it can make a story."
+
+
+class StoryInProgressError(ConflictError):
+    """Review Story: the target already has a story job queued or running (one
+    active job per target)."""
+
+    code = "STORY_IN_PROGRESS"
+    message = "A story is already being made for this analysis."
+
+
+class StoryLimitReachedError(ConflictError):
+    """Review Story: the target already has a story this month (one per analysis per
+    calendar month, UTC). A failed story does not count."""
+
+    code = "STORY_LIMIT_REACHED"
+    message = "This analysis already has a story this month."
+
+
 def error_body(code: str, message: str, details: list[dict] | None = None) -> dict:
     error = {"code": code, "message": message, "details": details or None}
     return ErrorResponse(error=error).model_dump(exclude_none=True)

@@ -10,16 +10,22 @@ once. This process does the slow part, one run at a time:
     claim the oldest QUEUED run              -> RUNNING        (ingestion_runs)
     INGESTION stage                                            (ingestion_stages)
         find the place, save its id          -> analysis_targets.source_place_id
+        load the review ids already seen     (S3-009: makes the run a refresh)
         fetch pages through SerpApi          (app/adapters/serpapi/)
         save the pages                       -> ingestion_raw_pages
         save place details and run details   -> *.source_metadata
     NORMALIZATION stage
         normalize the stored pages           (app/services/normalize_reviews.py)
         save reviews and rejections          (S1-022's ReviewRepository)
+        save where older reviews continue    -> analysis_targets.older_page_token
         finish the run                       -> COMPLETED / PARTIAL / FAILED
     EMBED step (after a finished run)
         embed the target's new reviews       -> reviews.embedding
                                                 (app/services/embed_reviews.py)
+
+After a pass finds no queued ingestion run, it makes one queued Review Story
+(process_next_story, app/services/stories/generate.py): claim the job, run the
+model steps one at a time, save each finished step, then save the story.
 
 Rules:
 - ONE STAGE AT A TIME: a stage is marked COMPLETED only once its data is
@@ -32,6 +38,14 @@ Rules:
   to the server log, scrubbed by mark_failed.
 - NO CREDITS FOR DUPLICATES: the place id is resolved (free) and saved before any
   SerpApi search, so a place the owner already has fails without spending one.
+- REFRESH (S3-009): a run on a target that already has reviews fetches the new
+  ones, then continues collecting older ones from older_page_token. The cursor
+  moves in the NORMALIZATION commit, with the reviews, so a failed run never
+  moves it past reviews it did not save.
+- EDITED IS UPDATED (S3-010): a saved review that comes back with new text, rating
+  or edit date is updated and re-embedded, and counted in reviews_updated.
+- SEEN BEFORE IS A DUPLICATE: a review an earlier run already saved OR rejected
+  (e.g. rating-only) is counted as a duplicate, not saved or rejected again.
 - EMBEDDINGS NEVER FAIL A RUN: the run is already finished and its reviews saved
   when the EMBED step starts. If it fails, it is logged, and the next run of this
   target or ./scripts/embed-reviews.sh embeds what is left.
@@ -44,9 +58,13 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from app.adapters.serpapi import ReviewFetchError, SerpApiReviewSource
 from app.core.config import get_settings
+from app.core.errors import ConflictError
 from app.db import connect
+from app.llm import ChatModel, ModelUnavailableError
 from app.repositories.ingestion_raw_pages import RawPageRepository
 from app.repositories.ingestion_runs import (
     ErrorCode,
@@ -58,6 +76,9 @@ from app.repositories.ingestion_stages import (
     Stage,
     StageStatus,
 )
+from app.repositories.review_search import ReviewSearchRepository
+from app.repositories.review_stories import ReviewStoryRepository
+from app.repositories.reviews import ReviewRepository, SavedCounts
 from app.repositories.targets import DuplicatePlaceError, TargetRepository
 from app.schemas.reviews import ReviewCreate
 from app.services.embed_reviews import (
@@ -67,6 +88,8 @@ from app.services.embed_reviews import (
     embed_missing,
 )
 from app.services.normalize_reviews import RejectedRecord, normalize_pages
+from app.services.stories.generate import generate_story
+from app.services.stories.prompts import StoryReplyError
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +101,20 @@ class ReviewStore(EmbeddingStore, Protocol):
     """Saves normalized reviews and their embeddings: S1-022's ReviewRepository
     (app/repositories/reviews.py)."""
 
-    def bulk_insert(
+    def save_reviews(
         self,
         run_id: UUID | str,
         target_id: UUID | str,
         owner_id: UUID | str,
         reviews: list[ReviewCreate],
-    ) -> int:
-        """Save reviews; return how many were new (already-saved ones are skipped)."""
+    ) -> SavedCounts:
+        """Save reviews: insert new ones, update edited ones (S3-010), skip the rest."""
+        ...
+
+    def seen_review_ids_for_target(
+        self, target_id: UUID | str, owner_id: UUID | str
+    ) -> set[str]:
+        """Every source review_id the target has saved or rejected (S3-009)."""
         ...
 
     def save_rejections(
@@ -101,12 +130,17 @@ class _MissingReviewStore:
     """Stands in until S1-022's ReviewRepository exists: the NORMALIZATION stage
     fails (UNEXPECTED) instead of reporting reviews it did not save."""
 
-    def bulk_insert(self, *args: Any) -> int:
+    def save_reviews(self, *args: Any) -> SavedCounts:
         raise RuntimeError(
             "Saving reviews (S1-022, app/repositories/reviews.py) is not available."
         )
 
     def save_rejections(self, *args: Any) -> None:
+        raise RuntimeError(
+            "Saving reviews (S1-022, app/repositories/reviews.py) is not available."
+        )
+
+    def seen_review_ids_for_target(self, *args: Any) -> set[str]:
         raise RuntimeError(
             "Saving reviews (S1-022, app/repositories/reviews.py) is not available."
         )
@@ -135,8 +169,12 @@ class Pipeline:
     targets: TargetRepository
     reviews: ReviewStore
     open_source: Callable[[], SerpApiReviewSource]
-    max_reviews: int
+    max_reviews: int  # first ingestion: MAX_REVIEWS_PER_RUN
     embedder: Embedder
+    # S3-009, refresh only: REFRESH_MAX_REVIEWS (max_reviews when unset) and
+    # MAX_SEARCHES_PER_RUN.
+    refresh_max_reviews: int | None = None
+    max_searches: int | None = None
 
     @classmethod
     def for_connection(cls, conn: Any, settings: Any, embedder: Embedder) -> "Pipeline":
@@ -150,6 +188,8 @@ class Pipeline:
             open_source=lambda: SerpApiReviewSource.from_settings(settings),
             max_reviews=settings.max_reviews_per_run,
             embedder=embedder,
+            refresh_max_reviews=settings.refresh_max_reviews,
+            max_searches=settings.max_searches_per_run,
         )
 
 
@@ -203,6 +243,82 @@ def process_run(pipeline: Pipeline, run_id: UUID | str) -> None:
         _fail_run(pipeline, run_id, ErrorCode.UNEXPECTED, _describe(error))
 
 
+# --- Review Story jobs ----------------------------------------------------------
+
+
+def process_next_story(conn: Any, make_model: Callable[[], ChatModel]) -> bool:
+    """Claim and make the oldest QUEUED story. False if none was queued.
+
+    Each finished model step is saved and committed at once, so a job that fails or
+    is cut off keeps them for a retry. The story itself is saved only when every
+    step worked; a failure stores only an error code and keeps the previous story."""
+    stories = ReviewStoryRepository(conn)
+    stories.finish_stale_jobs()
+    job = stories.claim_next_queued()
+    conn.commit()  # RUNNING is visible to the Story tab at once
+    if job is None:
+        return False
+    story_id = job["id"]
+    logger.info("Review story %s started", story_id)
+
+    def save_step(step: str, result: object) -> None:
+        stories.save_stage_result(story_id, step, result)
+        conn.commit()
+
+    try:
+        target = stories.target_for(story_id)
+        owner = target["owner_id"]
+        content = generate_story(
+            make_model(),
+            ReviewSearchRepository.for_owner(conn, target["id"], owner),
+            place=target["name"],
+            platform=target["platform"],
+            summary=ReviewRepository(conn).summary_for_target(target["id"], owner),
+            saved=stories.stage_results(story_id),
+            save_step=save_step,
+        )
+        stories.complete(story_id, content)
+        conn.commit()
+        logger.info("Review story %s finished", story_id)
+    except ConflictError:
+        # Timed out or deleted while it was being made: nobody will see it.
+        conn.rollback()
+        logger.info("Review story %s stopped: it is no longer running", story_id)
+    except ModelUnavailableError as error:
+        _fail_story(conn, stories, story_id, "MODEL_UNAVAILABLE", error)
+    except (StoryReplyError, ValidationError) as error:
+        _fail_story(conn, stories, story_id, "INVALID_MODEL_REPLY", error)
+    except Exception as error:
+        _fail_story(conn, stories, story_id, "UNEXPECTED", error)
+    return True
+
+
+def _story_model(settings: Any) -> ChatModel:
+    from app.llm.openrouter import make_chat_model  # loads the provider SDK
+
+    return make_chat_model(
+        settings, model=settings.story_model, timeout=settings.story_timeout_seconds
+    )
+
+
+def _fail_story(
+    conn: Any,
+    stories: ReviewStoryRepository,
+    story_id: UUID | str,
+    error_code: str,
+    error: Exception,
+) -> None:
+    conn.rollback()
+    logger.warning(
+        "Review story %s failed (%s): %s",
+        story_id,
+        error_code,
+        scrub_detail(_describe(error)),
+    )
+    stories.fail(story_id, error_code)
+    conn.commit()
+
+
 def run_forever(poll_seconds: float = POLL_SECONDS) -> None:
     """Process queued runs until stopped (Ctrl+C). A failure in one pass is
     logged and the loop goes on, so one bad run never stops the worker."""
@@ -215,9 +331,10 @@ def run_forever(poll_seconds: float = POLL_SECONDS) -> None:
         worked = False
         try:
             with connect() as conn:
+                # Ingestion first: a story waits behind a queued ingestion run.
                 worked = process_next_run(
                     Pipeline.for_connection(conn, settings, embedder)
-                )
+                ) or process_next_story(conn, lambda: _story_model(settings))
         except Exception as error:
             logger.error("Worker pass failed: %s", scrub_detail(_describe(error)))
         if not worked:
@@ -270,7 +387,18 @@ def _run_stage(
 
 
 def _ingest(pipeline: Pipeline, run_id: UUID | str, target: dict) -> None:
-    """INGESTION: find the place, fetch and store its pages."""
+    """INGESTION: find the place, fetch and store its pages. A target that has
+    reviews already is refreshed: new reviews first, then older ones from where
+    the deepest earlier run stopped (S3-009).
+
+    A first ingestion collects up to max_reviews in one go. A refresh collects up
+    to refresh_max_reviews new reviews and stops at max_searches searches."""
+    seen = pipeline.reviews.seen_review_ids_for_target(target["id"], target["owner_id"])
+    if seen:
+        max_reviews = pipeline.refresh_max_reviews or pipeline.max_reviews
+        max_searches = pipeline.max_searches
+    else:
+        max_reviews, max_searches = pipeline.max_reviews, None
     with pipeline.open_source() as source:
         place_id = target["source_place_id"]
         if not place_id:
@@ -278,18 +406,32 @@ def _ingest(pipeline: Pipeline, run_id: UUID | str, target: dict) -> None:
             pipeline.targets.save_place_id(target["id"], target["owner_id"], place_id)
             pipeline.conn.commit()  # remembered even if fetching fails below
         result = source.fetch_reviews(
-            target["source_url"], pipeline.max_reviews, data_id=place_id
+            target["source_url"],
+            max_reviews,
+            data_id=place_id,
+            known_review_ids=seen,
+            older_page_token=target["older_page_token"],
+            all_collected=target["all_reviews_collected"],
+            max_searches=max_searches,
         )
     pipeline.raw_pages.replace_for_run(run_id, result.pages)
     if result.place_details:
         pipeline.targets.save_place_details(
             target["id"], target["owner_id"], result.place_details
         )
-    pipeline.runs.record_source_metadata(run_id, result.run_details)
+    details = {**result.run_details, "known_reviews_before": len(seen)}
+    if result.older_cursor is not None:
+        # Saved on the target by NORMALIZATION, together with the reviews.
+        details["older_cursor"] = {
+            "page_token": result.older_cursor.page_token,
+            "all_collected": result.older_cursor.all_collected,
+        }
+    pipeline.runs.record_source_metadata(run_id, details)
     logger.info(
-        "Run %s fetched %s reviews in %s searches (%s)",
+        "Run %s fetched %s reviews (%s new) in %s searches (%s)",
         run_id,
         result.reviews_fetched,
+        result.new_reviews,
         result.searches_used,
         result.stopped_because,
     )
@@ -298,17 +440,40 @@ def _ingest(pipeline: Pipeline, run_id: UUID | str, target: dict) -> None:
 def _normalize_and_finish(pipeline: Pipeline, run_id: UUID | str, target: dict) -> None:
     """NORMALIZATION: turn the stored pages into reviews, save them, and finish
     the run with the counts (COMPLETED, PARTIAL, or FAILED if nothing saved)."""
+    seen_before = pipeline.reviews.seen_review_ids_for_target(
+        target["id"], target["owner_id"]
+    )
     result = normalize_pages(pipeline.raw_pages.payloads_for_run(run_id))
-    saved = pipeline.reviews.bulk_insert(
+    # A record an earlier run already rejected (e.g. rating-only) is a duplicate
+    # now: it is not stored or counted as rejected a second time.
+    rejected = [
+        record
+        for record in result.rejected
+        if _review_id(record.raw_record) not in seen_before
+    ]
+    counts = pipeline.reviews.save_reviews(
         run_id, target["id"], target["owner_id"], result.reviews
     )
-    pipeline.reviews.save_rejections(
-        run_id, target["id"], target["owner_id"], result.rejected
+    saved, updated = counts.inserted, counts.updated
+    pipeline.reviews.save_rejections(run_id, target["id"], target["owner_id"], rejected)
+    # Reviews an earlier run already saved, unchanged, are left as they are; they
+    # are duplicates, so fetched = saved + updated + rejected + duplicates holds.
+    duplicates = (
+        result.duplicates
+        + (len(result.reviews) - saved - updated)
+        + (len(result.rejected) - len(rejected))
     )
-    # Reviews an earlier run already saved are skipped by bulk_insert; they are
-    # duplicates, so fetched = saved + rejected + duplicates still holds.
-    duplicates = result.duplicates + (len(result.reviews) - saved)
-    pipeline.runs.mark_succeeded(run_id, saved, len(result.rejected), duplicates)
+    cursor = (pipeline.runs.source_metadata(run_id) or {}).get("older_cursor")
+    # A run that saved nothing ends FAILED (mark_succeeded), and a failed run
+    # never moves the cursor.
+    if cursor is not None and (saved or duplicates):
+        pipeline.targets.save_older_cursor(
+            target["id"],
+            target["owner_id"],
+            cursor["page_token"],
+            cursor["all_collected"],
+        )
+    pipeline.runs.mark_succeeded(run_id, saved, len(rejected), duplicates, updated)
 
 
 def _embed(pipeline: Pipeline, run_id: UUID | str, target: dict) -> None:
@@ -345,6 +510,15 @@ def _fail_run(
             run_id,
             scrub_detail(_describe(error)),
         )
+
+
+def _review_id(raw_record: Any) -> str | None:
+    """The SerpApi review_id of a raw record, or None."""
+    if isinstance(raw_record, dict):
+        value = raw_record.get("review_id")
+        if isinstance(value, str) and value:
+            return value
+    return None
 
 
 def _describe(error: Exception) -> str:
