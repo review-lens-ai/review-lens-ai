@@ -18,7 +18,7 @@ const FILE_FORMATS: StoryMarkdownFormat[] = ["outline", "report"];
 describe("STORY_FORMATS", () => {
   it("lists the recommended format first, then every other format once", () => {
     expect(STORY_FORMATS[0]).toBe(RECOMMENDED_FORMAT);
-    expect([...STORY_FORMATS].sort()).toEqual(["outline", "pptx", "report", "slides"]);
+    expect([...STORY_FORMATS].sort()).toEqual(["pptx", "slides"]);
   });
 });
 

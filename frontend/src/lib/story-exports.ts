@@ -24,15 +24,14 @@ export const STORY_FORMAT_LABELS: Record<StoryFormat, string> = {
   report: "Technical report (Markdown)",
 };
 
-// What the menu suggests first. The slides are the story as it is meant to be seen; the
-// files are for taking it somewhere else.
-export const RECOMMENDED_FORMAT: StoryFormat = "slides";
+// What the Story format menu offers: the story as it is meant to be seen, and a PowerPoint
+// deck for taking it somewhere else. The Markdown files below are not in this menu.
+export type StoryMenuFormat = Extract<StoryFormat, "slides" | "pptx">;
+
+export const RECOMMENDED_FORMAT: StoryMenuFormat = "slides";
 
 // The menu's order: the recommended format first, then the others.
-export const STORY_FORMATS: StoryFormat[] = [
-  RECOMMENDED_FORMAT,
-  ...(["slides", "pptx", "outline", "report"] as const).filter((f) => f !== RECOMMENDED_FORMAT),
-];
+export const STORY_FORMATS: StoryMenuFormat[] = [RECOMMENDED_FORMAT, "pptx"];
 
 export type StoryFileFormat = Exclude<StoryFormat, "slides">;
 

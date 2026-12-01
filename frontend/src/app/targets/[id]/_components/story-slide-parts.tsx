@@ -210,7 +210,7 @@ export function SlideQuote({ quote, targetId }: { quote: StoryQuote; targetId: s
             href={`/targets/${targetId}?review=${quote.id}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1 font-medium text-primary hover:underline"
+            className="flex items-center gap-1 font-medium text-story-paper underline underline-offset-2 hover:no-underline"
           >
             Open in Reviews
             <ExternalLinkIcon className="size-3" aria-hidden="true" />
