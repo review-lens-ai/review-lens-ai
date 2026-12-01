@@ -14,6 +14,7 @@ The first two sessions are by the developer who owns S1-009 and S1-014 to S1-018
 | `2026-11-10-sprint-2-reviewlens-qa.md` | Sprint 2 (S2-004, S2-009): scope-guard evaluation set and the review Q&A interface |
 | `2026-11-16-sprint-2-active-target-switching.md` | Sprint 2 (S2-017): switching the active AnalysisTarget |
 | `2026-11-17-session-3-sprint-2-build-review-and-demo-prep.md` | Sprint 2 work: ingestion status and skipped reasons, the Q&A review tools, the scope-guard pipeline test, reviews of teammates' PRs, demo preparation |
+| `2026-11-17-session-4-sprint-3-build-review-and-demo-prep.md` | Sprint 3 (Nov 17 to Dec 1): CSV and Markdown export (S3-017 to S3-019), the refactor, the Review Story sampling and counting engine, reviews of teammates' Sprint 3 PRs, the Review Story time limit, quote link and PowerPoint download, the dev-to-main PR, demo preparation |
 
 
 ## What was changed before they were committed
