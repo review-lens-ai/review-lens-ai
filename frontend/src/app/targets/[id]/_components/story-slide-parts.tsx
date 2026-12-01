@@ -12,6 +12,8 @@ import {
   useTransform,
   type Variants,
 } from "motion/react";
+import { ExternalLinkIcon } from "lucide-react";
+import Link from "next/link";
 import { cn } from "cn";
 import { formatStars, type StoryQuote } from "@/lib/story";
 
@@ -192,16 +194,27 @@ export function Bar({ share, fillClassName }: { share: number; fillClassName: st
 }
 
 // One review's words, set large. Long reviews are cut at three lines, so the slide's
-// number stays its main element; the report has them in full.
-export function SlideQuote({ quote }: { quote: StoryQuote }) {
+// number stays its main element; "Open in Reviews" opens the whole review, highlighted
+// in the Reviews tab (the same ?review= link as a Q&A source). It opens in a new tab,
+// so the slide the user is on stays where it is.
+export function SlideQuote({ quote, targetId }: { quote: StoryQuote; targetId: string }) {
   return (
     <Reveal step={STEP.quote}>
       <figure>
         <blockquote className={cn(TYPE.quote, "line-clamp-3 text-pretty")}>
           “{quote.review_text}”
         </blockquote>
-        <figcaption className={cn(TYPE.small, MUTED, "mt-2")}>
+        <figcaption className={cn(TYPE.small, MUTED, "mt-2 flex items-center gap-3")}>
           {formatStars(quote.rating)}
+          <Link
+            href={`/targets/${targetId}?review=${quote.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1 font-medium text-story-paper underline underline-offset-2 hover:no-underline"
+          >
+            Open in Reviews
+            <ExternalLinkIcon className="size-3" aria-hidden="true" />
+          </Link>
         </figcaption>
       </figure>
     </Reveal>

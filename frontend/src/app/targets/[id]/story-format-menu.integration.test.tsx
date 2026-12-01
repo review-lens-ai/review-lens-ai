@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@/test";
 import { STORY } from "@/test/factories";
 import type { ReviewStory } from "@/lib/story";
+import JSZip from "jszip";
+import { storySlides } from "@/lib/story";
 import { StoryFormatMenu } from "./_components/story-format-menu";
 
 const { saveFile } = vi.hoisted(() => ({ saveFile: vi.fn() }));
@@ -11,6 +13,14 @@ vi.mock("@/lib/exports", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/exports")>()),
   saveFile,
 }));
+
+// Builds the real file, except in the one test that makes it fail.
+const { storyPresentation } = vi.hoisted(() => ({ storyPresentation: vi.fn() }));
+vi.mock("@/lib/story-pptx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/story-pptx")>();
+  storyPresentation.mockImplementation(actual.storyPresentation);
+  return { ...actual, storyPresentation };
+});
 
 const story = STORY;
 
@@ -29,10 +39,14 @@ async function openMenu() {
   return screen.findAllByRole("menuitem");
 }
 
-async function savedFile(): Promise<{ name: string; text: string }> {
-  await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
-  const [blob, name] = saveFile.mock.calls[0] as [Blob, string];
-  return { name, text: await blob.text() };
+// jsdom's Blob has no arrayBuffer(), so read it the way a browser page would.
+function bytesOf(blob: Blob): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
 }
 
 describe("StoryFormatMenu", () => {
@@ -40,15 +54,14 @@ describe("StoryFormatMenu", () => {
     saveFile.mockReset();
   });
 
-  it("lists the recommended format first, then the others", async () => {
+  it("offers the slides and a PowerPoint file, and no Markdown files", async () => {
     renderMenu();
 
     const items = await openMenu();
 
     expect(items.map((item) => item.textContent)).toEqual([
       "In-app slidesRecommended",
-      "Slide outline (Markdown)",
-      "Technical report (Markdown)",
+      "PowerPoint (.pptx)",
     ]);
   });
 
@@ -64,57 +77,54 @@ describe("StoryFormatMenu", () => {
     expect(saveFile).not.toHaveBeenCalled();
   });
 
-  it("saves the report under the suggested name once the user confirms", async () => {
+  it("saves a PowerPoint file under the suggested name, with the story's slides", async () => {
     renderMenu();
 
     await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Technical report (Markdown)" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "PowerPoint (.pptx)" }));
     const nameBox = await screen.findByLabelText<HTMLInputElement>("Save as");
+    expect(nameBox.value).toBe("Joe's Pizza story slides.pptx");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(nameBox.value).toBe("Joe's Pizza story report.md");
+    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
+    const [blob, name] = saveFile.mock.calls[0] as [Blob, string];
+    expect(name).toBe("Joe's Pizza story slides.pptx");
+    expect(blob.type).toBe(
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    );
+    const zip = await JSZip.loadAsync(await bytesOf(blob));
+    const slides = Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+    expect(slides).toHaveLength(storySlides(story.content).length);
+    await waitFor(() => expect(screen.queryByLabelText("Save as")).toBeNull());
+  });
+
+  it("adds .pptx to a name typed without it", async () => {
+    renderMenu();
+
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "PowerPoint (.pptx)" }));
+    fireEvent.change(await screen.findByLabelText("Save as"), {
+      target: { value: "board meeting" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
+    expect((saveFile.mock.calls[0] as [Blob, string])[1]).toBe("board meeting.pptx");
+  });
+
+  it("tells the user, and saves nothing, when the PowerPoint file cannot be made", async () => {
+    storyPresentation.mockRejectedValueOnce(new Error("could not build"));
+    renderMenu();
+
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "PowerPoint (.pptx)" }));
+    await screen.findByLabelText("Save as");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/could not be made/);
     expect(saveFile).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    const file = await savedFile();
-    expect(file.name).toBe("Joe's Pizza story report.md");
-    expect(file.text).toContain("# Joe's Pizza: Review Story");
-    expect(file.text).toContain("9 mentions, 5 low-rated, 2.6 stars");
-    expect(screen.queryByLabelText("Save as")).toBeNull();
-  });
-
-  it("saves the outline under the name the user typed", async () => {
-    renderMenu();
-
-    await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Slide outline (Markdown)" }));
-    fireEvent.change(await screen.findByLabelText("Save as"), {
-      target: { value: "deck plan" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    const file = await savedFile();
-    expect(file.name).toBe("deck plan.md");
-    expect(file.text).toContain("## Slide 3: Biggest gap 1: Ordering");
-  });
-
-  it("switching file format starts again from that format's suggested name", async () => {
-    renderMenu();
-
-    await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Technical report (Markdown)" }));
-    fireEvent.change(await screen.findByLabelText("Save as"), {
-      target: { value: "my typed name" },
-    });
-    await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Slide outline (Markdown)" }));
-
-    const nameBox = await screen.findByLabelText<HTMLInputElement>("Save as");
-    expect(nameBox.value).toBe("Joe's Pizza slide outline.md");
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    const file = await savedFile();
-    expect(file.name).toBe("Joe's Pizza slide outline.md");
-    expect(file.text).toContain("## Slide 3: Biggest gap 1: Ordering");
+    // The name is still there, so the user can try again.
+    expect(screen.getByLabelText("Save as")).toBeDefined();
   });
 
   it("choosing the slides while a name is waiting closes it and saves nothing", async () => {
@@ -122,7 +132,7 @@ describe("StoryFormatMenu", () => {
     renderMenu({ onShowSlides });
 
     await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Technical report (Markdown)" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "PowerPoint (.pptx)" }));
     await screen.findByLabelText("Save as");
     await openMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: /In-app slides/ }));
@@ -136,7 +146,7 @@ describe("StoryFormatMenu", () => {
     renderMenu();
 
     await openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Technical report (Markdown)" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "PowerPoint (.pptx)" }));
     await screen.findByLabelText("Save as");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
