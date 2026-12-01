@@ -157,6 +157,20 @@ def test_the_markdown_reports_the_last_ingestion_with_skipped_reasons():
     assert "  - no written review (star rating only): 12" in text
 
 
+def test_skipped_reasons_sit_directly_under_the_records_skipped_line():
+    """The reasons are indented, so Markdown shows them as part of the line above. They
+    must follow "Records skipped", not the "Reviews updated" line that comes later."""
+    skipped = [{"reason": "MISSING_TEXT", "count": 12}]
+
+    lines = analysis_markdown(
+        _target(), _summary(), _run(), skipped, EXPORTED_AT
+    ).splitlines()
+
+    at = lines.index("- Records skipped: 12")
+    assert lines[at + 1] == "  - no written review (star rating only): 12"
+    assert not any(line.startswith("  - ") for line in lines[at + 2 :])
+
+
 def test_an_analysis_that_was_never_ingested_says_so_and_has_no_numbers():
     empty = {**_summary(0), "average_rating": None, "first_reviewed_at": None}
 
