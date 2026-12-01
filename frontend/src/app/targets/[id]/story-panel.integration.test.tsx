@@ -135,6 +135,22 @@ describe("StoryPanel", () => {
     expect(screen.queryByText("The story could not be made")).toBeNull();
   });
 
+  it("says a story that ran out of time took too long, and offers Try again", async () => {
+    latest({
+      story: null,
+      job: job({
+        status: "FAILED",
+        started_at: lastMonth,
+        finished_at: lastMonth,
+        error_code: "TIMEOUT",
+      }),
+    });
+    renderPanel();
+
+    expect(await screen.findByText(/It took too long/)).toBeDefined();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+
   it("says so when the story can't be loaded", async () => {
     server.use(
       http.get(`${STORIES}/latest`, () => apiErrorResponse(500, "INTERNAL_ERROR", "Boom.")),

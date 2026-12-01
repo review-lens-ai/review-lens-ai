@@ -88,6 +88,11 @@ from app.services.embed_reviews import (
     embed_missing,
 )
 from app.services.normalize_reviews import RejectedRecord, normalize_pages
+from app.services.stories.budget import (
+    STORY_TIME_BUDGET,
+    StoryTimeBudgetError,
+    TimeBudgetModel,
+)
 from app.services.stories.generate import generate_story
 from app.services.stories.prompts import StoryReplyError
 
@@ -269,7 +274,7 @@ def process_next_story(conn: Any, make_model: Callable[[], ChatModel]) -> bool:
         target = stories.target_for(story_id)
         owner = target["owner_id"]
         content = generate_story(
-            make_model(),
+            TimeBudgetModel(make_model(), STORY_TIME_BUDGET),
             ReviewSearchRepository.for_owner(conn, target["id"], owner),
             place=target["name"],
             platform=target["platform"],
@@ -284,6 +289,8 @@ def process_next_story(conn: Any, make_model: Callable[[], ChatModel]) -> bool:
         # Timed out or deleted while it was being made: nobody will see it.
         conn.rollback()
         logger.info("Review story %s stopped: it is no longer running", story_id)
+    except StoryTimeBudgetError as error:
+        _fail_story(conn, stories, story_id, "TIMEOUT", error)
     except ModelUnavailableError as error:
         _fail_story(conn, stories, story_id, "MODEL_UNAVAILABLE", error)
     except (StoryReplyError, ValidationError) as error:

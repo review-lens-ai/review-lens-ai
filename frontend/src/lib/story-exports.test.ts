@@ -8,17 +8,17 @@ import {
   storyFilename,
   storyMarkdown,
   suggestedStoryFilename,
-  type StoryFileFormat,
+  type StoryMarkdownFormat,
 } from "./story-exports";
 
 const story = STORY;
 const TARGET = "Joe's Pizza";
-const FILE_FORMATS: StoryFileFormat[] = ["outline", "report"];
+const FILE_FORMATS: StoryMarkdownFormat[] = ["outline", "report"];
 
 describe("STORY_FORMATS", () => {
   it("lists the recommended format first, then every other format once", () => {
     expect(STORY_FORMATS[0]).toBe(RECOMMENDED_FORMAT);
-    expect([...STORY_FORMATS].sort()).toEqual(["outline", "report", "slides"]);
+    expect([...STORY_FORMATS].sort()).toEqual(["pptx", "slides"]);
   });
 });
 
@@ -155,10 +155,12 @@ describe("story file names", () => {
   it("suggests a name from the target", () => {
     expect(suggestedStoryFilename(TARGET, "report")).toBe("Joe's Pizza story report.md");
     expect(suggestedStoryFilename(TARGET, "outline")).toBe("Joe's Pizza slide outline.md");
+    expect(suggestedStoryFilename(TARGET, "pptx")).toBe("Joe's Pizza story slides.pptx");
   });
 
   it("cleans what the user typed, and falls back when nothing is left", () => {
     expect(storyFilename("q4/review", "report")).toBe("q4-review.md");
     expect(storyFilename("  ", "outline")).toBe("slide-outline.md");
+    expect(storyFilename("  ", "pptx")).toBe("story-slides.pptx");
   });
 });
