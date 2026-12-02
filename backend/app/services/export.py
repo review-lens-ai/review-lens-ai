@@ -154,17 +154,19 @@ def _ingestion_lines(run: dict | None, skipped_reasons: list[dict]) -> list[str]
     lines += [
         f"- Reviews saved: {run['reviews_ingested']}",
         f"- Records skipped: {run['reviews_rejected']}",
-        f"- Duplicates left out: {run['reviews_duplicate']}",
     ]
+    # The reasons are indented, so they belong to the line just above: keep them
+    # right under "Records skipped", before the lines that follow.
+    for reason in skipped_reasons:
+        text = SKIP_REASON_TEXT.get(reason["reason"], SKIP_REASON_TEXT["OTHER"])
+        lines.append(f"  - {text}: {reason['count']}")
+    lines.append(f"- Duplicates left out: {run['reviews_duplicate']}")
     # Saved reviews that were edited on the source (S3-010); runs from before the
     # refresh feature have no such count, so the line is left out for them.
     if run.get("reviews_updated") is not None:
         lines.append(
             f"- Reviews updated (edited on the source): {run['reviews_updated']}"
         )
-    for reason in skipped_reasons:
-        text = SKIP_REASON_TEXT.get(reason["reason"], SKIP_REASON_TEXT["OTHER"])
-        lines.append(f"  - {text}: {reason['count']}")
     return lines
 
 
